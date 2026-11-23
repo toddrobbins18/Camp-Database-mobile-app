@@ -36,7 +36,11 @@ import {
   childToGroupReportCamper,
   loadGroupStaffNames,
   loadTransportReportChildren,
+  REPORT_CAMPER_SORT_LABELS,
+  REPORT_CAMPER_SORTS,
   sessionSummaryForCampers,
+  sortReportChildren,
+  type ReportCamperSort,
 } from '../lib/transportReportData';
 import { FrontOfficeBackButton } from '../components/FrontOfficeBackButton';
 import { installTextCodecPolyfill } from '../lib/textCodecPolyfill';
@@ -66,6 +70,7 @@ export function GroupBubbleSheetsScreen({ navigation }: any) {
   const [showWeek1Picker, setShowWeek1Picker] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState(1);
   const [selectedGroup, setSelectedGroup] = useState(ALL_GROUPS);
+  const [reportSort, setReportSort] = useState<ReportCamperSort>('first-name');
   const [roster, setRoster] = useState<Awaited<ReturnType<typeof loadGroupRoster>>>([]);
   const [rosterLoading, setRosterLoading] = useState(true);
   const [printing, setPrinting] = useState(false);
@@ -158,7 +163,7 @@ export function GroupBubbleSheetsScreen({ navigation }: any) {
           totalCampers: groupKids.length,
           staffNames,
           sessionSummary: sessionSummaryForCampers(groupKids),
-          campers: groupKids.map((child) => ({
+          campers: sortReportChildren(groupKids, reportSort).map((child) => ({
             ...childToGroupReportCamper(child, ''),
             transportLine: '',
           })),
@@ -250,6 +255,21 @@ export function GroupBubbleSheetsScreen({ navigation }: any) {
             ))}
           </ScrollView>
           <Text style={styles.metaText}>{formatEnrollmentWeekLabel(selectedWeek, calendar)}</Text>
+
+          <Text style={styles.fieldLabel}>Print order</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.weekRow}>
+            {REPORT_CAMPER_SORTS.map((sort) => (
+              <TouchableOpacity
+                key={sort}
+                style={[styles.chip, reportSort === sort && styles.chipActive]}
+                onPress={() => setReportSort(sort)}
+              >
+                <Text style={[styles.chipText, reportSort === sort && styles.chipTextActive]}>
+                  {REPORT_CAMPER_SORT_LABELS[sort]}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
 
           <Text style={styles.fieldLabel}>Team / group</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.weekRow}>

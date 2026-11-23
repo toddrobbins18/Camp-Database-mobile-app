@@ -53,6 +53,7 @@ import {
   loadTransportReportChildren,
   reportCampersForBusRoster,
   sessionSummaryForCampers,
+  sortReportChildren,
 } from '../lib/transportReportData';
 import {
   applyEnrollmentWeekToRoutes,
@@ -2461,7 +2462,7 @@ export function useDayCampTransport() {
               totalCampers: groupKids.length,
               staffNames,
               sessionSummary: sessionSummaryForCampers(groupKids),
-              campers: groupKids.map((child) => ({
+              campers: sortReportChildren(groupKids).map((child) => ({
                 ...childToGroupReportCamper(child, ''),
                 transportLine: '',
               })),
