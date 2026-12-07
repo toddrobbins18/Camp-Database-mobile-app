@@ -12,6 +12,7 @@ import {
   TextInput,
   Share,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,6 +21,7 @@ import { format } from 'date-fns';
 import { theme } from '../theme/theme';
 import { supabase } from '../lib/supabase';
 import { useCompany } from '../contexts/CompanyContext';
+import { useRole } from '../hooks/useRole';
 import { useCampBrandTheme } from '../hooks/useCampBrandTheme';
 import { isNorthShoreDayCamp } from '../constants/camps';
 import { syncSunshineFromRoster } from '../lib/sunshineRoster';
@@ -35,7 +37,7 @@ import {
   SUNSHINE_TAG_COLOR_PALETTE,
 } from '../lib/sunshineAirtableImport';
 import { pickAndReadCsvText } from '../lib/pickCsvDocument';
-import { TAG_COLORS, normalizeGroupName, todayISO, type SunshineTagOption } from '../constants/sunshineReportConstants';
+import { TAG_COLORS, normalizeGroupName, todayISO, type SunshineTagOption, type TagCategory } from '../constants/sunshineReportConstants';
 import { sendSunshineReports } from '../lib/sunshineReportEmailApi';
 import { SunshineReportPreviewView } from '../components/SunshineReportPreviewView';
 import type { SunshinePreviewInput } from '../lib/sunshineLayout';
@@ -90,8 +92,16 @@ function TagBadges({ values, options }: { values: string[]; options: SunshineTag
   );
 }
 
+const TAG_FIELD_CATEGORY: Record<'sports' | 'activities' | 'lunch', TagCategory> = {
+  sports: 'sport',
+  activities: 'activity',
+  lunch: 'lunch',
+};
+
 export function SunshineReportScreen({ navigation }: any) {
   const { companyId, companySlug, season } = useCompany();
+  const { data: roleInfo } = useRole();
+  const canEditFields = !!roleInfo?.isAdmin;
   const { brand } = useCampBrandTheme();
   const groupChipActiveStyle = useMemo(
     () => ({ backgroundColor: brand, borderColor: brand }),
@@ -125,6 +135,9 @@ export function SunshineReportScreen({ navigation }: any) {
     field: 'sports' | 'activities' | 'lunch';
     title: string;
   } | null>(null);
+  const [newTagLabel, setNewTagLabel] = useState('');
+  const [editingTagId, setEditingTagId] = useState<string | null>(null);
+  const [tagRenameDraft, setTagRenameDraft] = useState('');
 
   const findLocalGroupByName = (name: string) =>
     groups.find((group) => normalizeGroupName(group.name) === normalizeGroupName(name));
@@ -349,6 +362,69 @@ export function SunshineReportScreen({ navigation }: any) {
     const current = r?.[field] || [];
     const next = current.includes(label) ? current.filter((x) => x !== label) : [...current, label];
     void upsertReport(camperId, { [field]: next });
+  };
+
+  const handleAddTag = async () => {
+    if (!companyId || !tagModal || !canEditFields) return;
+    const label = newTagLabel.trim();
+    if (!label) return;
+    const category = TAG_FIELD_CATEGORY[tagModal.field];
+    const duplicate = tagOptions.some(
+      (option) => option.category === category && option.label.toLowerCase() === label.toLowerCase(),
+    );
+    if (duplicate) {
+      Alert.alert('Already there', `${label} is already on this list.`);
+      return;
+    }
+    const palette = SUNSHINE_TAG_COLOR_PALETTE[category];
+    const color = palette[tagOptions.filter((option) => option.category === category).length % palette.length];
+    const sortOrder = Math.max(0, ...tagOptions.filter((option) => option.category === category).map((_, index) => index)) + 1;
+    const { data, error } = await supabase
+      .from('sunshine_tag_options')
+      .insert({
+        company_id: companyId,
+        category,
+        label,
+        color,
+        sort_order: sortOrder,
+      })
+      .select('id, category, label, color')
+      .single();
+    if (error || !data) {
+      Alert.alert('Could not add field', error?.message ?? 'Unknown error');
+      return;
+    }
+    setTagOptions((prev) => [...prev, data as SunshineTagOption]);
+    setNewTagLabel('');
+  };
+
+  const handleRenameTag = async (option: SunshineTagOption) => {
+    if (!canEditFields || !tagModal) return;
+    const label = tagRenameDraft.trim();
+    if (!label || label === option.label) {
+      setEditingTagId(null);
+      return;
+    }
+    const duplicate = tagOptions.some(
+      (row) => row.id !== option.id && row.category === option.category && row.label.toLowerCase() === label.toLowerCase(),
+    );
+    if (duplicate) {
+      Alert.alert('Already there', `${label} is already on this list.`);
+      return;
+    }
+    const { error } = await supabase.from('sunshine_tag_options').update({ label }).eq('id', option.id);
+    if (error) {
+      Alert.alert('Could not rename field', error.message);
+      return;
+    }
+    setTagOptions((prev) => prev.map((row) => (row.id === option.id ? { ...row, label } : row)));
+    const field = tagModal.field;
+    const touched = Object.entries(reports).filter(([, report]) => (report[field] || []).includes(option.label));
+    for (const [camperId, report] of touched) {
+      const next = (report[field] || []).map((value) => (value === option.label ? label : value));
+      void upsertReport(camperId, { [field]: next });
+    }
+    setEditingTagId(null);
   };
 
   const previewCamperPool = useMemo(
@@ -964,37 +1040,80 @@ export function SunshineReportScreen({ navigation }: any) {
 
       {/* Tag picker modal */}
       <Modal visible={!!tagModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setTagModal(null)} />
           <View style={styles.modalSheet}>
             <Text style={styles.modalTitle}>{tagModal?.title}</Text>
-            <ScrollView style={{ maxHeight: 360 }}>
+            <ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
               {tagModalOptions.map((opt) => {
                 const selected = tagModalValues.includes(opt.label);
                 const colors = TAG_COLORS[opt.color] ?? TAG_COLORS.gray;
+                const editing = editingTagId === opt.id;
                 return (
-                  <TouchableOpacity
-                    key={opt.id}
-                    style={styles.tagOptionRow}
-                    onPress={() => tagModal && toggleTag(tagModal.camperId, tagModal.field, opt.label)}
-                  >
-                    <Ionicons
-                      name={selected ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={18}
-                      color={selected ? brand : theme.colors.textSecondary}
-                    />
-                    <View style={[styles.tagBadge, { backgroundColor: colors.bg }]}>
-                      <Text style={[styles.tagBadgeText, { color: colors.text }]}>{opt.label}</Text>
-                    </View>
-                  </TouchableOpacity>
+                  <View key={opt.id} style={styles.tagOptionRow}>
+                    <TouchableOpacity
+                      style={styles.tagOptionMain}
+                      onPress={() => tagModal && !editing && toggleTag(tagModal.camperId, tagModal.field, opt.label)}
+                    >
+                      <Ionicons
+                        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={selected ? brand : theme.colors.textSecondary}
+                      />
+                      {editing ? (
+                        <TextInput
+                          style={styles.tagRenameInput}
+                          value={tagRenameDraft}
+                          onChangeText={setTagRenameDraft}
+                          onSubmitEditing={() => void handleRenameTag(opt)}
+                          autoFocus
+                        />
+                      ) : (
+                        <View style={[styles.tagBadge, { backgroundColor: colors.bg }]}>
+                          <Text style={[styles.tagBadgeText, { color: colors.text }]}>{opt.label}</Text>
+                        </View>
+                      )}
+                    </TouchableOpacity>
+                    {canEditFields ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (editing) {
+                            void handleRenameTag(opt);
+                            return;
+                          }
+                          setEditingTagId(opt.id);
+                          setTagRenameDraft(opt.label);
+                        }}
+                        accessibilityLabel={editing ? 'Save field name' : 'Rename field'}
+                      >
+                        <Ionicons name={editing ? 'checkmark' : 'pencil'} size={18} color={brand} />
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
                 );
               })}
             </ScrollView>
+            {canEditFields ? (
+              <View style={styles.tagAddRow}>
+                <TextInput
+                  style={styles.tagRenameInput}
+                  placeholder="New field name"
+                  value={newTagLabel}
+                  onChangeText={setNewTagLabel}
+                />
+                <TouchableOpacity style={[styles.tagAddBtn, { backgroundColor: brand }]} onPress={() => void handleAddTag()}>
+                  <Text style={styles.tagAddBtnText}>Add field</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
             <TouchableOpacity style={styles.modalDoneBtn} onPress={() => setTagModal(null)}>
               <Text style={styles.modalDoneText}>Done</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Add Camper modal */}
@@ -1251,6 +1370,19 @@ const styles = StyleSheet.create({
   },
   modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 12, color: theme.colors.text },
   tagOptionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  tagOptionMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tagRenameInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+  },
+  tagAddRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  tagAddBtn: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  tagAddBtnText: { color: '#fff', fontWeight: '600', fontSize: 13 },
   modalDoneBtn: {
     marginTop: 12,
     backgroundColor: theme.colors.primary,

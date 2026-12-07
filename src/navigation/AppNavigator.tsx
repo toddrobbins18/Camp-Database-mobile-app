@@ -82,6 +82,7 @@ import { GroupAttendanceScreen } from '../screens/GroupAttendanceScreen';
 import { GroupSchedulesScreen } from '../screens/GroupSchedulesScreen';
 import { GroupBubbleSheetsScreen } from '../screens/GroupBubbleSheetsScreen';
 import { ConflictReviewScreen } from '../screens/ConflictReviewScreen';
+import { BusLocationScreen } from '../screens/BusLocationScreen';
 
 function DayCampModuleRouter({ route, navigation }: any) {
     const moduleId = route.params?.moduleId;
@@ -108,6 +109,9 @@ function DayCampModuleRouter({ route, navigation }: any) {
     }
     if (moduleId === 'front-office') {
         return <FrontOfficeDashboardScreen navigation={navigation} />;
+    }
+    if (moduleId === 'bus-location') {
+        return <BusLocationScreen navigation={navigation} />;
     }
     if (moduleId === 'transport-admin') {
         return <TransportAdminScreen navigation={navigation} />;
@@ -468,9 +472,7 @@ const CustomDrawerContent = (props: any) => {
     }
 
     const searchQuery = searchText.trim().toLowerCase();
-    const campSwitcherCompanies = availableCompanies.filter(
-        (c) => isNestSandboxCompany(companySlug) || !isNestSandboxCompany(c.slug),
-    );
+    const campSwitcherCompanies = availableCompanies.filter((c) => !isNestSandboxCompany(c.slug));
 
     const renderDrawerRows = (items: DrawerRow[], options?: { sort?: boolean }) => {
         let list = options?.sort === false ? items : [...items].sort((a, b) => a.label.localeCompare(b.label));

@@ -16,6 +16,7 @@ export function transportBusesMatch(a: string, b: string): boolean {
 export const BUS_COUNSELOR_NAV_MENU_IDS = new Set([
   "bus-attendance",
   "bus-check-ins",
+  "bus-location",
 ]);
 
 export const GROUP_COUNSELOR_NAV_MENU_IDS = new Set(["group-attendance"]);

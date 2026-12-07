@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  TextInput,
   TouchableOpacity,
   ActivityIndicator,
   Alert,
@@ -76,6 +77,7 @@ export function GroupSchedulesScreen({ navigation }: { navigation: { openDrawer:
   const [showDate, setShowDate] = useState(false);
   const [showTime, setShowTime] = useState(false);
   const [groupFilter, setGroupFilter] = useState(ALL);
+  const [scheduleQuery, setScheduleQuery] = useState('');
   const [areaFilter, setAreaFilter] = useState(ALL);
   const [slots, setSlots] = useState<GroupScheduleSlot[]>([]);
   const [uploads, setUploads] = useState<UploadRow[]>([]);
@@ -178,15 +180,6 @@ export function GroupSchedulesScreen({ navigation }: { navigation: { openDrawer:
     () => (lookupDate ? slotsAtTime(slots, lookupDate, minutes, rotationWeek) : []),
     [slots, lookupDate, minutes, rotationWeek],
   );
-  const visible = useMemo(
-    () =>
-      atTime.filter((slot) => {
-        if (groupFilter !== ALL && !sameScheduleLabel(slot.groupName, groupFilter)) return false;
-        if (areaFilter !== ALL && !slotMatchesArea(slot, areaFilter)) return false;
-        return true;
-      }),
-    [atTime, groupFilter, areaFilter],
-  );
 
   const campersByGroup = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -199,6 +192,26 @@ export function GroupSchedulesScreen({ navigation }: { navigation: { openDrawer:
     for (const names of map.values()) names.sort((a, b) => a.localeCompare(b));
     return map;
   }, [roster]);
+
+  const visible = useMemo(() => {
+    const q = scheduleQuery.trim().toLowerCase();
+    const base = q
+      ? slots.filter((slot) => {
+          const names = (campersByGroup.get(scheduleGroupName(slot.groupName).toLowerCase()) ?? []).join(' ');
+          return (
+            slot.groupName.toLowerCase().includes(q) ||
+            slot.activity.toLowerCase().includes(q) ||
+            (slot.location ?? '').toLowerCase().includes(q) ||
+            names.toLowerCase().includes(q)
+          );
+        })
+      : atTime;
+    return base.filter((slot) => {
+      if (groupFilter !== ALL && !sameScheduleLabel(slot.groupName, groupFilter)) return false;
+      if (areaFilter !== ALL && !slotMatchesArea(slot, areaFilter)) return false;
+      return true;
+    });
+  }, [atTime, slots, scheduleQuery, groupFilter, areaFilter, campersByGroup]);
 
   const groupOptions = useMemo(() => {
     const names = new Map<string, string>();
@@ -382,6 +395,14 @@ export function GroupSchedulesScreen({ navigation }: { navigation: { openDrawer:
       </View>
 
       <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
+        <TextInput
+          value={scheduleQuery}
+          onChangeText={setScheduleQuery}
+          placeholder="Search group, activity, or camper"
+          placeholderTextColor={theme.colors.textSecondary}
+          style={styles.searchInput}
+          autoCorrect={false}
+        />
         <View style={styles.toolbar}>
           <TouchableOpacity onPress={() => setShowDate(true)} style={styles.dateBtn}>
             <Text style={styles.dateBtnText}>{lookupDate}</Text>
@@ -607,6 +628,18 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 13, color: theme.colors.textSecondary, marginTop: 2 },
   scroll: { flex: 1, paddingHorizontal: 12, paddingTop: 12 },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 },
+  searchInput: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+    color: theme.colors.text,
+    backgroundColor: '#fff',
+  },
   dateBtn: {
     borderWidth: 1,
     borderColor: theme.colors.border,

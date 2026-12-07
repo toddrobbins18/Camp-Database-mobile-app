@@ -52,6 +52,14 @@ export function useMenuAccess() {
         return hasMenuPermissionWithAliases(permissionMap, 'transportation');
       }
 
+      if (menuItem === 'bus-location') {
+        return (
+          hasMenuPermissionWithAliases(permissionMap, 'transportation') ||
+          hasMenuPermissionWithAliases(permissionMap, 'bus-attendance') ||
+          hasMenuPermissionWithAliases(permissionMap, 'transport-admin')
+        );
+      }
+
       return false;
     },
     [isLoading, isSuperAdmin, companyId, menuRoles, permissionMap],

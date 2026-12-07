@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { filterActiveRoster } from '../lib/rosterStatus';
 import { enqueueSync, getCachedJson, isOnlineNow, listQueued, setCachedJson } from '../offline/engine';
+import { backfillMissingStaffQrTokens, ensureStaffQrToken } from '../lib/staffTimeClock';
 
 // Define the shape of staff data
 export interface StaffMember {
@@ -90,6 +91,7 @@ export const useStaff = (companyId: string | null, season: string) => {
             try {
                 const rows = await fetchStaffRosterPaginated(companyId, season);
                 await setCachedJson(staffCacheKey(companyId, season), rows);
+                void backfillMissingStaffQrTokens(supabase, companyId, season);
                 return await applyQueuedStaffOps(rows, companyId, season);
             } catch (err) {
                 console.warn('[STAFF] Fetch failed, using cache or empty list:', err);
@@ -117,6 +119,7 @@ export const useAddStaff = () => {
             if (await isOnlineNow()) {
                 const { data, error } = await supabase.from('staff').insert([row]).select().single();
                 if (error) throw error;
+                if (data?.id) void ensureStaffQrToken(supabase, String(data.id));
                 return data;
             }
             const offlineRow = {

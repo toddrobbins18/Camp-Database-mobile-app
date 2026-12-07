@@ -26,14 +26,15 @@
       }
     },
     "android": {
+      "icon": "./assets/adaptive-icon.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.datacampmobile",
-      "versionCode": 5
+      "package": "com.thenest.camp",
+      "versionCode": 8
     },
     "web": {
       "favicon": "./assets/favicon.png"

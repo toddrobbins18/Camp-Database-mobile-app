@@ -61,6 +61,15 @@ import { swimProgressEmailSupported, type SwimProgressReportLevel } from '../lib
 import { SwimGroupFormationPanel } from '../components/swim/SwimGroupFormationPanel';
 import { supabase } from '../lib/supabase';
 import { pickAndReadCsvText } from '../lib/pickCsvDocument';
+import { useRole } from '../hooks/useRole';
+import {
+  addSwimExtraField,
+  fetchSwimExtraFields,
+  fetchSwimExtraMarks,
+  renameSwimExtraField,
+  saveSwimExtraMark,
+  type SwimExtraField,
+} from '../lib/swimExtraFields';
 
 const BRACELET_COLORS: Record<BraceletColor, { bg: string; text: string; border: string }> = {
   'Non Swimmer/Beginner': { bg: '#7e22ce', text: '#ffffff', border: '#6b21a8' },
@@ -187,6 +196,8 @@ type SwimProgramScreenProps = {
 
 export function SwimProgramScreen({ navigation, initialTab = 'bracelets' }: SwimProgramScreenProps) {
   const { companyId, season } = useCompany();
+  const { data: roleInfo } = useRole();
+  const canEditFields = !!roleInfo?.isAdmin;
   const { brand, brandSoft } = useCampBrandTheme();
   const [activeTab, setActiveTab] = useState<'bracelets' | 'levels' | 'formation' | 'history'>(initialTab);
   const [wsiProctorOptions, setWsiProctorOptions] = useState<string[]>([]);
@@ -212,6 +223,11 @@ export function SwimProgramScreen({ navigation, initialTab = 'bracelets' }: Swim
   const [importProgress, setImportProgress] = useState<SwimImportProgress | null>(null);
   const [levelReportView, setLevelReportView] = useState<SwimLevelReportView>('red-cross-1');
   const [progressEmailSendingId, setProgressEmailSendingId] = useState<string | null>(null);
+  const [extraFields, setExtraFields] = useState<SwimExtraField[]>([]);
+  const [extraMarks, setExtraMarks] = useState<Record<string, Record<string, SkillStatus>>>({});
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [renamingFieldId, setRenamingFieldId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const loadRoster = useCallback(
     async (options?: { showLoading?: boolean }) => {
@@ -298,6 +314,68 @@ export function SwimProgramScreen({ navigation, initialTab = 'bracelets' }: Swim
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
+
+  const loadExtraFields = useCallback(async () => {
+    if (!companyId || !season) {
+      setExtraFields([]);
+      setExtraMarks({});
+      return;
+    }
+    try {
+      const [fields, marks] = await Promise.all([
+        fetchSwimExtraFields(supabase, companyId),
+        fetchSwimExtraMarks(supabase, companyId, season),
+      ]);
+      setExtraFields(fields);
+      setExtraMarks(marks);
+    } catch (err) {
+      console.warn('[SwimProgram] extra fields', err);
+    }
+  }, [companyId, season]);
+
+  useEffect(() => {
+    void loadExtraFields();
+  }, [loadExtraFields]);
+
+  const handleAddExtraField = async () => {
+    if (!companyId || !canEditFields) return;
+    try {
+      const created = await addSwimExtraField(supabase, companyId, newFieldLabel);
+      setExtraFields((prev) => [...prev, created]);
+      setNewFieldLabel('');
+    } catch (err) {
+      Alert.alert('Could not add field', err instanceof Error ? err.message : 'Unknown error');
+    }
+  };
+
+  const handleRenameExtraField = async (fieldId: string) => {
+    if (!canEditFields) return;
+    const next = renameDraft.trim();
+    const current = extraFields.find((field) => field.id === fieldId);
+    if (!current || !next || next === current.label) {
+      setRenamingFieldId(null);
+      return;
+    }
+    try {
+      await renameSwimExtraField(supabase, fieldId, next);
+      setExtraFields((prev) => prev.map((field) => (field.id === fieldId ? { ...field, label: next } : field)));
+      setRenamingFieldId(null);
+    } catch (err) {
+      Alert.alert('Could not rename field', err instanceof Error ? err.message : 'Unknown error');
+    }
+  };
+
+  const handleExtraMark = (childId: string, fieldId: string, status: SkillStatus) => {
+    if (!companyId) return;
+    setExtraMarks((prev) => ({
+      ...prev,
+      [childId]: { ...(prev[childId] ?? {}), [fieldId]: status },
+    }));
+    void saveSwimExtraMark(supabase, companyId, season, childId, fieldId, status).catch((err) => {
+      console.warn('[SwimProgram] extra mark', err);
+      Alert.alert('Could not save', err instanceof Error ? err.message : 'Unknown error');
+    });
+  };
 
   const filteredBracelets = useMemo(
     () =>
@@ -705,7 +783,59 @@ export function SwimProgramScreen({ navigation, initialTab = 'bracelets' }: Swim
             <View style={styles.card}>
               <View style={styles.cardHeader}>
                 <Text style={styles.cardTitle}>Skill checklist by level</Text>
-                <Text style={styles.cardHint}>Tap a row for full breakdown</Text>
+                <Text style={styles.cardHint}>
+                  These are the Red Cross progress sheets. Pick a level, mark each skill, then send the progress email. Tap a row for the full breakdown.
+                </Text>
+                {canEditFields ? (
+                  <View style={styles.extraFieldBox}>
+                    <Text style={styles.cardHint}>
+                      Camp fields sit next to the Red Cross sheet. They are not included in the progress email.
+                    </Text>
+                    <View style={styles.extraFieldAddRow}>
+                      <TextInput
+                        style={styles.extraFieldInput}
+                        placeholder="New field name"
+                        value={newFieldLabel}
+                        onChangeText={setNewFieldLabel}
+                      />
+                      <TouchableOpacity style={[styles.extraFieldAddBtn, { backgroundColor: brand }]} onPress={() => void handleAddExtraField()}>
+                        <Text style={styles.extraFieldAddText}>Add field</Text>
+                      </TouchableOpacity>
+                    </View>
+                    {extraFields.map((field) => (
+                      <View key={field.id} style={styles.extraFieldRow}>
+                        {renamingFieldId === field.id ? (
+                          <TextInput
+                            style={[styles.extraFieldInput, { flex: 1 }]}
+                            value={renameDraft}
+                            onChangeText={setRenameDraft}
+                            onSubmitEditing={() => void handleRenameExtraField(field.id)}
+                            autoFocus
+                          />
+                        ) : (
+                          <Text style={styles.extraFieldLabel}>{field.label}</Text>
+                        )}
+                        <TouchableOpacity
+                          onPress={() => {
+                            if (renamingFieldId === field.id) {
+                              void handleRenameExtraField(field.id);
+                              return;
+                            }
+                            setRenamingFieldId(field.id);
+                            setRenameDraft(field.label);
+                          }}
+                          accessibilityLabel={renamingFieldId === field.id ? 'Save field name' : 'Rename field'}
+                        >
+                          <Ionicons
+                            name={renamingFieldId === field.id ? 'checkmark' : 'pencil'}
+                            size={18}
+                            color={brand}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.levelViewRow}>
                 {SWIM_LEVEL_REPORT_VIEWS.map((opt) => (
@@ -1014,6 +1144,21 @@ export function SwimProgramScreen({ navigation, initialTab = 'bracelets' }: Swim
                 </View>
               ))}
 
+              {extraFields.length > 0 ? (
+                <View style={styles.levelSection}>
+                  <Text style={styles.sectionHeading}>Camp fields</Text>
+                  {extraFields.map((field) => (
+                    <OptionPicker
+                      key={field.id}
+                      label={field.label}
+                      value={extraMarks[selectedLevel.id]?.[field.id] ?? '—'}
+                      options={SKILL_OPTIONS}
+                      onChange={(v) => handleExtraMark(selectedLevel.id, field.id, (v || '—') as SkillStatus)}
+                    />
+                  ))}
+                </View>
+              ) : null}
+
               {(
                 [
                   ['Red Cross L1', 'redCross'],
@@ -1169,6 +1314,22 @@ const styles = StyleSheet.create({
   },
   cardTitle: { fontSize: 15, fontWeight: '600', color: theme.colors.text },
   cardHint: { fontSize: 12, color: theme.colors.textSecondary, marginTop: 4 },
+  extraFieldBox: { marginTop: 10, gap: 8 },
+  extraFieldAddRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  extraFieldInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+    backgroundColor: '#fff',
+  },
+  extraFieldAddBtn: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  extraFieldAddText: { color: '#fff', fontWeight: '600', fontSize: 13 },
+  extraFieldRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  extraFieldLabel: { flex: 1, fontSize: 14, color: theme.colors.text },
   emptyState: { padding: 24, textAlign: 'center', color: theme.colors.textSecondary },
   listItem: {
     padding: 14,

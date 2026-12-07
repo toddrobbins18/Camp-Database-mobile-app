@@ -183,6 +183,14 @@ export function FrontOfficeDashboardScreen({ navigation }: { navigation: any }) 
                 }
             >
                 <View style={styles.headerRow}>
+                    <TouchableOpacity
+                        onPress={() => navigation.openDrawer()}
+                        accessibilityRole="button"
+                        accessibilityLabel="Open menu"
+                        style={{ marginRight: 8, paddingTop: 2 }}
+                    >
+                        <Ionicons name="menu" size={28} color={brand} />
+                    </TouchableOpacity>
                     <View style={{ flex: 1 }}>
                         <Text style={styles.title}>Front Office</Text>
                         <Text style={styles.subtitle}>Live dismissal control</Text>

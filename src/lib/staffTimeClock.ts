@@ -73,6 +73,30 @@ export async function ensureStaffQrToken(
   return token;
 }
 
+const qrBackfillStarted = new Set<string>();
+
+/** Give hired staff an Owl Time QR the first time this device loads that roster. */
+export async function backfillMissingStaffQrTokens(
+  supabase: SupabaseClient,
+  companyId: string,
+  season: string,
+): Promise<void> {
+  const key = `${companyId}:${season}`;
+  if (qrBackfillStarted.has(key)) return;
+  qrBackfillStarted.add(key);
+  const { data, error } = await supabase
+    .from('staff')
+    .select('id')
+    .eq('company_id', companyId)
+    .eq('season', season)
+    .is('qr_token', null)
+    .limit(100);
+  if (error || !data?.length) return;
+  for (const row of data) {
+    await ensureStaffQrToken(supabase, row.id);
+  }
+}
+
 async function resolveStaffFromScan(
   supabase: SupabaseClient,
   rawScan: string,

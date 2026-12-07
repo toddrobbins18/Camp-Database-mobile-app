@@ -8,6 +8,9 @@ jest.mock('../../lib/supabase', () => {
     return {
         supabase: {
             auth: {
+                getSession: jest.fn().mockResolvedValue({
+                    data: { session: { user: { id: 'test-user-id' } } },
+                }),
                 getUser: jest.fn().mockResolvedValue({
                     data: { user: { id: 'test-user-id' } },
                 }),
@@ -44,8 +47,8 @@ describe('CompanyContext', () => {
         }));
 
         // Reset auth mock
-        (supabase.auth.getUser as jest.Mock).mockResolvedValue({
-            data: { user: { id: 'test-user-id' } },
+        (supabase.auth.getSession as jest.Mock).mockResolvedValue({
+            data: { session: { user: { id: 'test-user-id' } } },
         });
 
         (supabase.auth.onAuthStateChange as jest.Mock).mockReturnValue({
@@ -130,8 +133,8 @@ describe('CompanyContext', () => {
     });
 
     it('should handle no authenticated user', async () => {
-        (supabase.auth.getUser as jest.Mock).mockResolvedValue({
-            data: { user: null },
+        (supabase.auth.getSession as jest.Mock).mockResolvedValue({
+            data: { session: null },
         });
 
         const { result } = renderHook(() => useCompany(), { wrapper });

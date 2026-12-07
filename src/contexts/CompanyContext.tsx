@@ -23,6 +23,7 @@ const SUPER_ADMIN_COMPANY_PREFERENCE_KEY = '@the_nest_active_company_id';
 const COMPANY_BOOTSTRAP_KEY = '@the_nest_company_bootstrap_version';
 /** Set on SIGNED_IN so the next resolve picks North Shore; not set on background refresh. */
 const LOGIN_DEFAULTS_KEY = '@the_nest_login_defaults';
+const COMPANY_OFFLINE_CACHE_KEY = '@the_nest_company_offline_cache';
 
 interface Company {
     id: string;
@@ -150,6 +151,29 @@ export const CompanyProvider = ({ children }: CompanyProviderProps) => {
         setOwlPayEnabled(computeOwlPayEnabled(company, company.slug));
     }, []);
 
+    const restoreOfflineCompanyCache = useCallback(async () => {
+        try {
+            const raw = await AsyncStorage.getItem(COMPANY_OFFLINE_CACHE_KEY);
+            if (!raw) return false;
+            const parsed = JSON.parse(raw) as {
+                profile?: any;
+                companies?: Company[];
+                companyId?: string | null;
+                isSuperAdmin?: boolean;
+            };
+            const companies = parsed.companies ?? [];
+            if (!parsed.companyId || companies.length === 0) return false;
+            setProfile(parsed.profile ?? null);
+            setAvailableCompanies(companies);
+            setIsSuperAdmin(!!parsed.isSuperAdmin);
+            setCompanyId(parsed.companyId);
+            applyCompanyState(companies.find((c) => c.id === parsed.companyId) ?? null);
+            return true;
+        } catch {
+            return false;
+        }
+    }, [applyCompanyState]);
+
     const switchCompany = useCallback(async (newCompanyId: string) => {
         const company = availableCompanies.find((c) => c.id === newCompanyId);
         if (!company) return;
@@ -177,7 +201,8 @@ export const CompanyProvider = ({ children }: CompanyProviderProps) => {
         const fetchCompanyData = async () => {
             const seq = ++fetchGenerationRef.current;
             try {
-                const { data: { user } } = await supabase.auth.getUser();
+                const { data: { session } } = await supabase.auth.getSession();
+                const user = session?.user ?? null;
                 if (seq !== fetchGenerationRef.current) return;
                 if (!user) {
                     setIsLoading(false);
@@ -303,12 +328,28 @@ export const CompanyProvider = ({ children }: CompanyProviderProps) => {
 
                     if (!companyError && companyData) {
                         applyCompanyState(companyData);
+                        activeCompany = companyData;
                     }
                 }
+
+                await AsyncStorage.setItem(
+                    COMPANY_OFFLINE_CACHE_KEY,
+                    JSON.stringify({
+                        profile: profileData,
+                        companies: allowedCompanies,
+                        companyId: resolvedCompanyId,
+                        isSuperAdmin: superAdmin,
+                    }),
+                );
             } catch (error: any) {
                 if (seq !== fetchGenerationRef.current) return;
                 console.error('Error fetching company data:', error);
-                setLoadError(error?.message ?? 'Failed to load company. Check your connection.');
+                const restored = await restoreOfflineCompanyCache();
+                if (!restored) {
+                    setLoadError(error?.message ?? 'Failed to load company. Check your connection.');
+                } else {
+                    setLoadError('Offline. Showing the last camp you opened.');
+                }
             } finally {
                 if (seq === fetchGenerationRef.current) {
                     setIsLoading(false);

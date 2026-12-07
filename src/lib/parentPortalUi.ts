@@ -45,13 +45,13 @@ export const ppFont = {
     fontFamily: FONT,
     fontSize: 16,
     lineHeight: 24,
-    fontWeight: '400' as const,
+    fontWeight: '700' as const,
   },
   bodyMedium: {
     fontFamily: FONT,
     fontSize: 15,
     lineHeight: 22,
-    fontWeight: '500' as const,
+    fontWeight: '700' as const,
   },
   caption: {
     fontFamily: FONT,

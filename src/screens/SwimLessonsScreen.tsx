@@ -93,6 +93,7 @@ export function SwimLessonsScreen({ navigation }: any) {
   }, [operationalDate]);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [camperId, setCamperId] = useState('');
+  const [camperSearch, setCamperSearch] = useState('');
   const [lessonTime, setLessonTime] = useState(DEFAULT_SWIM_LESSON_TIME);
   const [duration, setDuration] = useState('30');
   const [instructor, setInstructor] = useState('');
@@ -213,6 +214,12 @@ export function SwimLessonsScreen({ navigation }: any) {
         : [...prev, day].sort(),
     );
   };
+
+  const filteredCampers = useMemo(() => {
+    const q = camperSearch.trim().toLowerCase();
+    const list = q ? campers.filter((c) => c.name.toLowerCase().includes(q)) : campers;
+    return list.slice(0, 40);
+  }, [campers, camperSearch]);
 
   const camperName = (id: string) => {
     const c = campers.find(x => x.id === id);
@@ -713,8 +720,16 @@ export function SwimLessonsScreen({ navigation }: any) {
 
             <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
               <Text style={styles.label}>Camper</Text>
+              <TextInput
+                style={styles.input}
+                value={camperSearch}
+                onChangeText={setCamperSearch}
+                placeholder="Search camper name"
+                placeholderTextColor={theme.colors.textSecondary}
+                autoCorrect={false}
+              />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.camperChips}>
-                {campers.slice(0, 20).map((c) => (
+                {filteredCampers.map((c) => (
                   <TouchableOpacity
                     key={c.id}
                     style={[styles.chip, camperId === c.id && chipActiveStyle]}
@@ -969,8 +984,16 @@ export function SwimLessonsScreen({ navigation }: any) {
             </View>
             <ScrollView style={styles.modalBody}>
               <Text style={styles.label}>Camper</Text>
+              <TextInput
+                style={styles.input}
+                value={camperSearch}
+                onChangeText={setCamperSearch}
+                placeholder="Search camper name"
+                placeholderTextColor={theme.colors.textSecondary}
+                autoCorrect={false}
+              />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.camperChips}>
-                {campers.slice(0, 20).map((c) => (
+                {filteredCampers.map((c) => (
                   <TouchableOpacity
                     key={c.id}
                     style={[styles.chip, camperId === c.id && chipActiveStyle]}

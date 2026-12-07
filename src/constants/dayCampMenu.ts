@@ -35,7 +35,11 @@ export const FRONT_OFFICE_ONLY_MENU_IDS = new Set([
 ]);
 
 /** Bus transport modules — gated when North Shore bus transport is disabled. */
-const BUS_TRANSPORT_MENU_IDS = new Set(['transportation', ...FRONT_OFFICE_TRANSPORT_MENU_IDS]);
+const BUS_TRANSPORT_MENU_IDS = new Set([
+  'transportation',
+  'bus-location',
+  ...FRONT_OFFICE_TRANSPORT_MENU_IDS,
+]);
 
 /** Parent-facing staff tools — Parent Portal drawer section. */
 export const PARENT_PORTAL_MENU_IDS = new Set(['parent-portal', 'parent-portal-dashboard']);
@@ -100,6 +104,14 @@ export function getDayCampPocMenuItems(): MobileDrawerMenuItem[] {
     { key: 'swim-lessons', menuId: 'swim-lessons', label: 'Swim Lessons', icon: 'water-outline', screen: 'DayCampModule', params: { moduleId: 'swim-lessons' } },
     { key: 'sunshine-report', menuId: 'sunshine-report', label: 'Sunshine Report', icon: 'sunny-outline', screen: 'DayCampModule', params: { moduleId: 'sunshine-report' } },
     { key: 'transportation', menuId: 'transportation', label: 'Transportation', icon: 'car-outline', screen: 'Transport' },
+    {
+      key: 'bus-location',
+      menuId: 'bus-location',
+      label: 'Bus location',
+      icon: 'navigate-outline',
+      screen: 'DayCampModule',
+      params: { moduleId: 'bus-location' },
+    },
     {
       key: 'bus-attendance',
       menuId: 'bus-attendance',

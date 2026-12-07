@@ -54,6 +54,8 @@ import { normalizeTransportBoardSettings } from '../lib/transportBoardSettings';
 import { DAY_CAMP_ENROLLMENT_WEEKS } from '../lib/enrolledWeeks';
 import { TransportRouteMapNative } from '../components/TransportRouteMapNative';
 import { BusLocationSharingSection } from '../components/BusLocationSharingSection';
+import { useBusCounselorNavScope } from '../hooks/useBusCounselorNavScope';
+import { filterRoutesForAssignedBus } from '../lib/transportBusCounselor';
 import { DAY_CAMP_REPORTS, useDayCampTransport } from '../hooks/useDayCampTransport';
 import { useLiveBusLocations } from '../hooks/useLiveBusLocations';
 import { useCompany } from '../contexts/CompanyContext';
@@ -140,6 +142,16 @@ const routeMapFullscreenStyles = StyleSheet.create({
 export function DayCampTransportScreen({ navigation }: { navigation: any }) {
   const t = useDayCampTransport();
   const { companyId } = useCompany();
+  const { assignedBus, canViewAll, busAttendanceOnly } = useBusCounselorNavScope();
+  const shareRoutes = useMemo(
+    () =>
+      filterRoutesForAssignedBus(t.routes, {
+        assignedBus,
+        canViewAll,
+        busAttendanceOnly,
+      }),
+    [t.routes, assignedBus, canViewAll, busAttendanceOnly],
+  );
   const [activeTab, setActiveTab] = useState<Tab>('map');
   const [screenFocused, setScreenFocused] = useState(true);
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -629,15 +641,17 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
         </ScrollView>
       )}
 
-      <BusLocationSharingSection
-        companyId={companyId}
-        season={t.season}
-        runDate={t.overrideDate}
-        timeOfDay={t.timeOfDay}
-        routes={t.routes}
-        assignedBus={null}
-        screenFocused={screenFocused}
-      />
+      {!canViewAll ? (
+        <BusLocationSharingSection
+          companyId={companyId}
+          season={t.season}
+          runDate={t.overrideDate}
+          timeOfDay={t.timeOfDay}
+          routes={shareRoutes}
+          assignedBus={assignedBus}
+          screenFocused={screenFocused}
+        />
+      ) : null}
 
       <View style={styles.mapRow}>
         <View style={[styles.mapContainer, !showRouteSheet && styles.mapContainerFull]}>

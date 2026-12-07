@@ -166,7 +166,10 @@ export const CamperDetailScreen = ({ route, navigation }: any) => {
                 .eq('company_id', companyId)
                 .eq('season', season)
                 .single();
-            if (error) throw error;
+            if (error) {
+                console.warn('[CamperDetail] load failed', error.message);
+                return null;
+            }
             return data;
         },
         enabled: !!resolvedCamperId && !!campCheckDone,

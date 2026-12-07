@@ -330,7 +330,7 @@ export const usePendingUsers = () => {
                 const { data, error } = await supabase
                     .from('profiles')
                     .select('*')
-                    .or('approved.eq.false,approved.is.null')
+                    .eq('approved', false)
                     .order('approval_requested_at', { ascending: false });
 
                 if (error) throw error;
