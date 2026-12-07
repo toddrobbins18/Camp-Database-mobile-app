@@ -176,31 +176,30 @@ export function FrontOfficeDashboardScreen({ navigation }: { navigation: any }) 
 
     return (
         <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+            <View style={styles.headerBar}>
+                <TouchableOpacity
+                    onPress={() => navigation.openDrawer()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open menu"
+                    style={styles.menuButton}
+                >
+                    <Ionicons name="menu-outline" size={26} color={theme.colors.text} />
+                </TouchableOpacity>
+                <View style={styles.headerText}>
+                    <Text style={styles.title}>Front Office</Text>
+                    <Text style={styles.subtitle}>Live dismissal control</Text>
+                </View>
+                <View style={[styles.liveBadge, live && styles.liveBadgeOn]}>
+                    <View style={[styles.liveDot, live && styles.liveDotOn]} />
+                    <Text style={[styles.liveText, live && styles.liveTextOn]}>{live ? 'Live' : '…'}</Text>
+                </View>
+            </View>
             <ScrollView
                 contentContainerStyle={styles.scroll}
                 refreshControl={
                     <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} />
                 }
             >
-                <View style={styles.headerRow}>
-                    <TouchableOpacity
-                        onPress={() => navigation.openDrawer()}
-                        accessibilityRole="button"
-                        accessibilityLabel="Open menu"
-                        style={{ marginRight: 8, paddingTop: 2 }}
-                    >
-                        <Ionicons name="menu" size={28} color={brand} />
-                    </TouchableOpacity>
-                    <View style={{ flex: 1 }}>
-                        <Text style={styles.title}>Front Office</Text>
-                        <Text style={styles.subtitle}>Live dismissal control</Text>
-                    </View>
-                    <View style={[styles.liveBadge, live && styles.liveBadgeOn]}>
-                        <View style={[styles.liveDot, live && styles.liveDotOn]} />
-                        <Text style={[styles.liveText, live && styles.liveTextOn]}>{live ? 'Live' : '…'}</Text>
-                    </View>
-                </View>
-
                 <View style={styles.dateRow}>
                     <TouchableOpacity style={styles.dateBtn} onPress={() => setShowDatePicker(true)}>
                         <Ionicons name="calendar-outline" size={18} color={brand} />
@@ -227,46 +226,53 @@ export function FrontOfficeDashboardScreen({ navigation }: { navigation: any }) 
                     />
                 )}
 
-                <View style={styles.statsRow}>
-                    <View style={[styles.statCard, pendingTodayCount > 0 && styles.statCardAlert]}>
-                        <Text style={styles.statValue}>{pendingTodayCount}</Text>
-                        <Text style={styles.statLabel}>Needs approval</Text>
-                        {(data?.allPendingCount ?? 0) > pendingTodayCount ? (
-                            <Text style={styles.statHint}>
-                                +{(data?.allPendingCount ?? 0) - pendingTodayCount} other dates
-                            </Text>
-                        ) : null}
-                    </View>
-                    <View style={styles.statCard}>
-                        <Text style={styles.statValue}>{openOfficeCount}</Text>
-                        <Text style={styles.statLabel}>Office open</Text>
-                    </View>
-                    <View style={styles.statCard}>
-                        <Text style={styles.statValue}>
-                            {(data?.approvedPickups.length ?? 0) +
-                                (data?.approvedAbsences.length ?? 0) +
-                                (data?.approvedNurse.length ?? 0) +
-                                (data?.approvedSwim.length ?? 0)}
-                        </Text>
-                        <Text style={styles.statLabel}>Approved</Text>
-                    </View>
-                    {showTransport ? (
-                        <View style={styles.statCard}>
-                            <Text style={styles.statValue}>{data?.routeCount ?? 0}</Text>
-                            <Text style={styles.statLabel}>
-                                Routes · AM {data?.busAmSubmitted ? '✓' : '—'} · PM{' '}
-                                {data?.busPmSubmitted ? '✓' : '—'}
-                            </Text>
+                <View style={styles.statsGrid}>
+                    <View style={styles.statsPair}>
+                        <View style={[styles.statCard, pendingTodayCount > 0 && styles.statCardAlert]}>
+                            <Text style={styles.statValue}>{pendingTodayCount}</Text>
+                            <Text style={styles.statLabel}>Needs approval</Text>
+                            {(data?.allPendingCount ?? 0) > pendingTodayCount ? (
+                                <Text style={styles.statHint}>
+                                    +{(data?.allPendingCount ?? 0) - pendingTodayCount} other dates
+                                </Text>
+                            ) : null}
                         </View>
-                    ) : null}
+                        <View style={styles.statCard}>
+                            <Text style={styles.statValue}>{openOfficeCount}</Text>
+                            <Text style={styles.statLabel}>Office open</Text>
+                        </View>
+                    </View>
+                    <View style={styles.statsPair}>
+                        <View style={styles.statCard}>
+                            <Text style={styles.statValue}>
+                                {(data?.approvedPickups.length ?? 0) +
+                                    (data?.approvedAbsences.length ?? 0) +
+                                    (data?.approvedNurse.length ?? 0) +
+                                    (data?.approvedSwim.length ?? 0)}
+                            </Text>
+                            <Text style={styles.statLabel}>Approved</Text>
+                        </View>
+                        {showTransport ? (
+                            <View style={styles.statCard}>
+                                <Text style={styles.statValue}>{data?.routeCount ?? 0}</Text>
+                                <Text style={styles.statLabel}>Routes</Text>
+                                <Text style={styles.statHint}>
+                                    AM {data?.busAmSubmitted ? 'in' : '—'} · PM {data?.busPmSubmitted ? 'in' : '—'}
+                                </Text>
+                            </View>
+                        ) : (
+                            <View style={styles.statCardSpacer} />
+                        )}
+                    </View>
                 </View>
 
-                <View style={styles.linkRow}>
+                <Text style={styles.sectionTitle}>Tools</Text>
+                <View style={styles.toolGrid}>
                     {showTransport
                         ? frontOfficeTransportLinks.map((item) => (
                               <TouchableOpacity
                                   key={item.key}
-                                  style={styles.linkBtn}
+                                  style={styles.toolSlot}
                                   onPress={() => {
                                       if (item.params) {
                                           navigation.navigate(item.screen, item.params);
@@ -275,29 +281,38 @@ export function FrontOfficeDashboardScreen({ navigation }: { navigation: any }) 
                                       }
                                   }}
                               >
-                                  <Text style={styles.linkBtnText}>{item.label}</Text>
+                                  <View style={styles.toolCell}>
+                                      <Ionicons name={item.icon as any} size={18} color={brand} />
+                                      <Text style={styles.toolLabel}>{item.label}</Text>
+                                  </View>
                               </TouchableOpacity>
                           ))
                         : null}
                     <TouchableOpacity
-                        style={styles.linkBtn}
+                        style={styles.toolSlot}
                         onPress={() =>
                             navigation.navigate('DayCampModule', { moduleId: 'office-changes' })
                         }
                     >
-                        <Text style={styles.linkBtnText}>+ Log office change</Text>
+                        <View style={styles.toolCell}>
+                            <Ionicons name="add-circle-outline" size={18} color={brand} />
+                            <Text style={styles.toolLabel}>Log office change</Text>
+                        </View>
                     </TouchableOpacity>
                 </View>
 
-                <Text style={styles.sectionTitle}>
-                    Incoming — needs approval ({format(new Date(`${selectedDate}T12:00:00`), 'MMM d')})
-                </Text>
-                {!data?.pendingPickups.length &&
-                !data?.pendingAbsences.length &&
-                !data?.pendingNurse.length &&
-                !data?.pendingSwim.length ? (
-                    <Text style={styles.empty}>No pending changes for today.</Text>
-                ) : null}
+                <View style={styles.dayPanel}>
+                <View style={styles.dayRow}>
+                    <Text style={styles.dayRowTitle}>Needs approval</Text>
+                    {!data?.pendingPickups.length &&
+                    !data?.pendingAbsences.length &&
+                    !data?.pendingNurse.length &&
+                    !data?.pendingSwim.length ? (
+                        <Text style={styles.dayRowMeta}>None today</Text>
+                    ) : (
+                        <Text style={styles.dayRowMeta}>{pendingTodayCount}</Text>
+                    )}
+                </View>
                 {data?.pendingPickups.map((p) => (
                     <View key={p.id} style={styles.pendingCard}>
                         <View style={{ flex: 1 }}>
@@ -355,10 +370,12 @@ export function FrontOfficeDashboardScreen({ navigation }: { navigation: any }) 
                     </View>
                 ))}
 
-                <Text style={styles.sectionTitle}>Office changes today</Text>
-                {!data?.officeChanges.length ? (
-                    <Text style={styles.empty}>No office changes logged.</Text>
-                ) : (
+                <View style={styles.dayDivider} />
+                <View style={styles.dayRow}>
+                    <Text style={styles.dayRowTitle}>Office changes</Text>
+                    {!data?.officeChanges.length ? <Text style={styles.dayRowMeta}>None today</Text> : null}
+                </View>
+                {!data?.officeChanges.length ? null : (
                     data.officeChanges.map((row) => (
                         <TouchableOpacity
                             key={row.id}
@@ -378,13 +395,16 @@ export function FrontOfficeDashboardScreen({ navigation }: { navigation: any }) 
                     ))
                 )}
 
-                <Text style={styles.sectionTitleApproved}>Approved for this date</Text>
-                {!data?.approvedPickups.length &&
-                !data?.approvedAbsences.length &&
-                !data?.approvedNurse.length &&
-                !data?.approvedSwim.length ? (
-                    <Text style={styles.empty}>Nothing approved yet for this date.</Text>
-                ) : null}
+                <View style={styles.dayDivider} />
+                <View style={styles.dayRow}>
+                    <Text style={styles.dayRowTitle}>Approved</Text>
+                    {!data?.approvedPickups.length &&
+                    !data?.approvedAbsences.length &&
+                    !data?.approvedNurse.length &&
+                    !data?.approvedSwim.length ? (
+                        <Text style={styles.dayRowMeta}>None today</Text>
+                    ) : null}
+                </View>
                 {data?.approvedPickups.map((p) => (
                     <View key={p.id} style={styles.approvedCard}>
                         <Text style={styles.approvedText}>
@@ -419,6 +439,7 @@ export function FrontOfficeDashboardScreen({ navigation }: { navigation: any }) 
                         </Text>
                     </View>
                 ))}
+                </View>
             </ScrollView>
         </SafeAreaView>
     );
@@ -428,9 +449,25 @@ const styles = StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.colors.background },
     scroll: { padding: 16, paddingBottom: 32 },
     centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-    headerRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 16 },
-    title: { fontSize: 26, fontWeight: '700', color: theme.colors.text },
-    subtitle: { fontSize: 14, color: theme.colors.textSecondary, marginTop: 4 },
+    headerBar: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingLeft: 8,
+        paddingRight: 16,
+        paddingVertical: 8,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: theme.colors.border,
+        backgroundColor: theme.colors.background,
+    },
+    menuButton: {
+        width: 44,
+        height: 44,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    headerText: { flex: 1, marginLeft: 4, marginRight: 8 },
+    title: { fontSize: 20, fontWeight: '700', color: theme.colors.text },
+    subtitle: { fontSize: 13, color: theme.colors.textSecondary, marginTop: 1 },
     liveBadge: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -461,26 +498,41 @@ const styles = StyleSheet.create({
     dateBtnText: { fontSize: 14, color: theme.colors.text, fontWeight: '500' },
     todayBtn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 8 },
     todayBtnText: { color: '#fff', fontWeight: '600', fontSize: 14 },
-    statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 },
+    statsGrid: { gap: 10, marginBottom: 8 },
+    statsPair: { flexDirection: 'row', gap: 10 },
     statCard: {
         flex: 1,
         backgroundColor: theme.colors.surface,
         borderRadius: 12,
-        padding: 12,
+        padding: 14,
         borderWidth: 1,
         borderColor: theme.colors.border,
+        minHeight: 88,
     },
+    statCardSpacer: { flex: 1 },
     statCardAlert: { borderColor: '#fcd34d', backgroundColor: '#fffbeb' },
     statValue: { fontSize: 22, fontWeight: '700', color: theme.colors.text },
     statLabel: { fontSize: 11, color: theme.colors.textSecondary, marginTop: 2 },
     statHint: { fontSize: 10, color: '#b45309', marginTop: 4 },
-    sectionTitleApproved: {
-        fontSize: 16,
-        fontWeight: '700',
-        marginTop: 20,
-        marginBottom: 10,
-        color: '#047857',
+    dayPanel: {
+        marginTop: 12,
+        backgroundColor: theme.colors.surface,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        paddingHorizontal: 14,
+        paddingBottom: 8,
     },
+    dayRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingVertical: 14,
+        gap: 12,
+    },
+    dayRowTitle: { fontSize: 16, fontWeight: '700', color: theme.colors.text },
+    dayRowMeta: { fontSize: 14, color: theme.colors.textSecondary },
+    dayDivider: { height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border },
     approvedCard: {
         padding: 10,
         marginBottom: 8,
@@ -490,16 +542,21 @@ const styles = StyleSheet.create({
         backgroundColor: '#ecfdf5',
     },
     approvedText: { fontSize: 13, color: theme.colors.text },
-    linkRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
-    linkBtn: {
+    toolGrid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5, marginBottom: 4 },
+    toolSlot: { width: '50%', padding: 5 },
+    toolCell: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 52,
         paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 8,
+        paddingVertical: 10,
+        borderRadius: 12,
         borderWidth: 1,
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface,
     },
-    linkBtnText: { fontSize: 13, color: theme.colors.primary, fontWeight: '600' },
+    toolLabel: { flex: 1, fontSize: 13, fontWeight: '600', color: theme.colors.text },
     sectionTitle: { fontSize: 16, fontWeight: '700', marginTop: 8, marginBottom: 10, color: theme.colors.text },
     empty: { fontSize: 14, color: theme.colors.textSecondary, marginBottom: 12 },
     pendingCard: {
