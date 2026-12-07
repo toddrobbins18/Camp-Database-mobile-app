@@ -587,6 +587,27 @@ export const CamperDetailScreen = ({ route, navigation }: any) => {
         );
     }
 
+    if (!camper) {
+        const missing = campCheckDone && !!resolvedCamperId && !fullChildLoading;
+        return (
+            <SafeAreaView style={styles.container}>
+                <View style={styles.header}>
+                    <TouchableOpacity onPress={() => navigation.goBack()}>
+                        <Ionicons name="chevron-back" size={24} color="#374151" />
+                    </TouchableOpacity>
+                    {missing ? (
+                        <Text style={styles.headerTitle}>Camper Not Found</Text>
+                    ) : (
+                        <View style={styles.headerContent}>
+                            <Text style={styles.headerTitle}>{camperParam.name}</Text>
+                            <ActivityIndicator size="small" color={theme.colors.primary} style={{ marginLeft: 8 }} />
+                        </View>
+                    )}
+                </View>
+            </SafeAreaView>
+        );
+    }
+
     return (
         <SafeAreaView style={styles.container}>
             <View style={styles.profileSearchRow}>

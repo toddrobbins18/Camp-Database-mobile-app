@@ -511,11 +511,12 @@ type CamperDivisionSource = {
 };
 
 /** Prefer child division; fall back to bunk division when division_id is unset. */
-export function getCamperEffectiveDivision(camper: CamperDivisionSource): {
+export function getCamperEffectiveDivision(camper: CamperDivisionSource | null | undefined): {
   id: string | null;
   name: string | null;
   sort_order: number | null;
 } {
+  if (!camper) return { id: null, name: null, sort_order: null };
   if (camper.division_id || camper.division?.id) {
     return {
       id: camper.division_id ?? camper.division?.id ?? null,
