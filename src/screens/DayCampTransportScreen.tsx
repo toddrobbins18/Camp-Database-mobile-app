@@ -45,6 +45,7 @@ import {
   type TurnByTurnStep,
 } from '../lib/transportTurnByTurnPrint';
 import { supabase } from '../lib/supabase';
+import { fetchOsrmTurnByTurn } from '../lib/osrmDirections';
 import { todayDateString } from '../lib/transportDailyOverrides';
 import {
   configuredEnrollmentWeekRows,
@@ -343,12 +344,31 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
+      let steps = Array.isArray(data?.steps) ? data.steps : [];
+      let totalDistanceMi = data?.totalDistanceMi || 0;
+      let totalDurationSec = data?.totalDurationSec || 0;
+      if (steps.length === 0) {
+        const osrm = await fetchOsrmTurnByTurn(coordinates);
+        if (osrm && osrm.steps.length > 0) {
+          steps = osrm.steps;
+          totalDistanceMi = osrm.totalDistanceMi;
+          totalDurationSec = osrm.totalDurationSec;
+        }
+      }
+      if (steps.length === 0) {
+        setDirections((prev) => ({
+          ...prev,
+          loading: false,
+          error: data?.warning || 'Turn-by-turn directions are unavailable. Use Open in Google Maps.',
+        }));
+        return;
+      }
       setDirections((prev) => ({
         ...prev,
         loading: false,
-        totalDistanceMi: data.totalDistanceMi || 0,
-        totalDurationSec: data.totalDurationSec || 0,
-        steps: data.steps || [],
+        totalDistanceMi,
+        totalDurationSec,
+        steps,
       }));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

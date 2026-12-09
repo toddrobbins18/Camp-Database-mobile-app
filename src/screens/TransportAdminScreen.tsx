@@ -229,15 +229,22 @@ export function TransportAdminScreen({ navigation }: { navigation: any }) {
     };
   }, [companyId, load]);
 
+  const officePending = useMemo(
+    () => exceptions.filter((e) => e.source === 'office_change' && e.appliedToRoutes === false),
+    [exceptions],
+  );
+
   const pendingCount = useMemo(() => {
-    if (!dashboard) return 0;
+    const officeCount = officePending.length;
+    if (!dashboard) return officeCount;
     return (
       dashboard.pendingPickups.length +
       dashboard.pendingAbsences.length +
       dashboard.pendingNurse.length +
-      dashboard.pendingSwim.length
+      dashboard.pendingSwim.length +
+      officeCount
     );
-  }, [dashboard]);
+  }, [dashboard, officePending.length]);
 
   const onRoutesCount = useMemo(
     () => exceptions.filter((e) => e.appliedToRoutes).length,
@@ -248,7 +255,9 @@ export function TransportAdminScreen({ navigation }: { navigation: any }) {
     setApproving(id);
     try {
       let error: { message: string } | null = null;
-      if (kind === 'pickup') ({ error } = await approveDismissalPickup(supabase, id));
+      if (kind === 'office') {
+        ({ error } = await supabase.from('office_transport_changes').update({ done: true }).eq('id', id));
+      } else if (kind === 'pickup') ({ error } = await approveDismissalPickup(supabase, id));
       else if (kind === 'absence') ({ error } = await approveDismissalAbsence(supabase, id));
       else if (kind === 'nurse') ({ error } = await approveDismissalNurse(supabase, id));
       else ({ error } = await approveDismissalSwim(supabase, id));
@@ -369,6 +378,19 @@ export function TransportAdminScreen({ navigation }: { navigation: any }) {
                   detail={s.instructor ?? undefined}
                   approving={approving === s.id}
                   onApprove={() => void approve('swim', s.id, s.camperName)}
+                />
+              ))}
+              {officePending.map((o) => (
+                <PendingCard
+                  key={o.recordId ?? o.camperName}
+                  brandColor={brand}
+                  title={o.camperName}
+                  subtitle="Office phone change"
+                  detail={o.detail}
+                  approving={approving === o.recordId}
+                  onApprove={() => {
+                    if (o.recordId) void approve('office', o.recordId, o.camperName);
+                  }}
                 />
               ))}
             </>

@@ -2,6 +2,12 @@ import { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import { Alert, Share } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import { supabase } from '../lib/supabase';
+import {
+  fetchRouteLegDurationsSec,
+  legDurationsSecToMinutes,
+  routeLegMinutesLookCollapsed,
+  routeStopCoordinateSignature,
+} from '../lib/transportRouteLegDurations';
 import { useCompany } from '../contexts/CompanyContext';
 import { campDateStringInSeason } from '../lib/campSeasonDate';
 import { DEFAULT_SEASON } from '../constants/seasonConstants';
@@ -915,6 +921,66 @@ export function useDayCampTransport() {
   );
 
   const includeCounselorInRouteTime = boardSettings.includeCounselorInRouteTime;
+  const [routeLegMinutesCache, setRouteLegMinutesCache] = useState<Record<string, number[]>>({});
+  const routeLegFetchSigsRef = useRef(new Set<string>());
+
+  const isTimedCoord = (s: { lat: number; lng: number }) =>
+    Number.isFinite(s.lat) && Number.isFinite(s.lng) && !(s.lat === 0 && s.lng === 0);
+
+  const routesNeedingLegDurations = useMemo(() => {
+    const pending: { sig: string; coords: [number, number][] }[] = [];
+    for (const meta of routeMeta) {
+      const forTiming = routeStopsForTiming(
+        withCounselorPickupStops(getEffectiveCore(meta.id), meta.counselorPickup, timeOfDay),
+        includeCounselorInRouteTime,
+      );
+      const ordered =
+        timeOfDay === 'am'
+          ? [...forTiming, { ...campLocation, pickupTime: '', passengers: 0 }]
+          : [{ ...campLocation, pickupTime: '', passengers: 0 }, ...forTiming];
+      if (ordered.length < 2 || ordered.some((s) => !isTimedCoord(s))) continue;
+      const sig = `${meta.id}-${timeOfDay}-${routeStopCoordinateSignature(ordered)}`;
+      const cached = routeLegMinutesCache[sig];
+      if (cached && !routeLegMinutesLookCollapsed(cached)) continue;
+      pending.push({
+        sig,
+        coords: ordered.map((s) => [s.lng, s.lat] as [number, number]),
+      });
+    }
+    return pending;
+  }, [
+    routeMeta,
+    getEffectiveCore,
+    timeOfDay,
+    includeCounselorInRouteTime,
+    campLocation,
+    routeLegMinutesCache,
+  ]);
+
+  useEffect(() => {
+    const toFetch = routesNeedingLegDurations.filter((item) => !routeLegFetchSigsRef.current.has(item.sig));
+    if (toFetch.length === 0) return;
+    for (const item of toFetch) routeLegFetchSigsRef.current.add(item.sig);
+    let cancelled = false;
+    void (async () => {
+      for (const item of toFetch) {
+        const sec = await fetchRouteLegDurationsSec(
+          (body) => supabase.functions.invoke('route-optimizer', { body }),
+          item.coords,
+        );
+        if (cancelled) return;
+        const minutes = legDurationsSecToMinutes(sec);
+        if (routeLegMinutesLookCollapsed(minutes)) continue;
+        setRouteLegMinutesCache((prev) => {
+          if (prev[item.sig] && !routeLegMinutesLookCollapsed(prev[item.sig])) return prev;
+          return { ...prev, [item.sig]: minutes };
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [routesNeedingLegDurations]);
 
   const buildRoutes = useCallback(
     (tod: 'am' | 'pm'): TransportDisplayRoute[] =>
@@ -924,7 +990,22 @@ export function useDayCampTransport() {
           withCounselorPickupStops(core, meta.counselorPickup, tod),
           includeCounselorInRouteTime,
         );
-        const timeOpts = { dwellMinutesPerStop: stopDwellMinutes, campLocation };
+        const ordered =
+          tod === 'am'
+            ? [...forTiming, { ...campLocation, pickupTime: '', passengers: 0 }]
+            : [{ ...campLocation, pickupTime: '', passengers: 0 }, ...forTiming];
+        const sig = `${meta.id}-${tod}-${routeStopCoordinateSignature(ordered)}`;
+        const cachedLegs = routeLegMinutesCache[sig];
+        const timeOpts = {
+          dwellMinutesPerStop: stopDwellMinutes,
+          campLocation,
+          legMinutes:
+            cachedLegs &&
+            !routeLegMinutesLookCollapsed(cachedLegs) &&
+            cachedLegs.length === ordered.length - 1
+              ? cachedLegs
+              : undefined,
+        };
         const timed =
           tod === 'am'
             ? buildAMStops(forTiming, meta.departure, timeOpts)
@@ -943,7 +1024,7 @@ export function useDayCampTransport() {
           direction: tod === 'am' ? 'Inbound' : 'Outbound',
         };
       }),
-    [getEffectiveCore, routeMeta, stopDwellMinutes, includeCounselorInRouteTime, campLocation],
+    [getEffectiveCore, routeMeta, stopDwellMinutes, includeCounselorInRouteTime, campLocation, routeLegMinutesCache],
   );
 
   const routes = buildRoutes(timeOfDay);

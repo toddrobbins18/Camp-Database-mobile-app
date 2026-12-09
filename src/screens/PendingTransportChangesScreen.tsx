@@ -151,6 +151,28 @@ export function PendingTransportChangesScreen({ navigation }: { navigation: any 
     }
   };
 
+  const approveOffice = async (camper: string) => {
+    if (!companyId) return;
+    setApproving(`office:${camper}`);
+    try {
+      const { error } = await supabase
+        .from('office_transport_changes')
+        .update({ done: true })
+        .eq('company_id', companyId)
+        .eq('change_date', sheetDate)
+        .ilike('camper_name', camper)
+        .eq('done', false);
+      if (error) {
+        Alert.alert('Approve failed', error.message);
+        return;
+      }
+      Alert.alert('Approved', `${camper} will show on the bus list`);
+      await loadPending();
+    } finally {
+      setApproving(null);
+    }
+  };
+
   const findAction = (row: TransportChangeSheetRow): PendingAction | undefined =>
     actions.find((a) => {
       if (a.camper.toLowerCase() !== row.camper.toLowerCase()) return false;
@@ -236,7 +258,9 @@ export function PendingTransportChangesScreen({ navigation }: { navigation: any 
           ) : (
             rows.map((row, i) => {
               const action = findAction(row);
-              const canApprove = !!action;
+              const isOffice = row.source.toLowerCase().includes('office');
+              const canApprove = !!action || isOffice;
+              const officeKey = `office:${row.camper}`;
               return (
                 <View key={`${row.camper}-${row.source}-${i}`} style={styles.card}>
                   <View style={styles.cardTop}>
@@ -251,10 +275,10 @@ export function PendingTransportChangesScreen({ navigation }: { navigation: any 
                   {canApprove ? (
                     <TouchableOpacity
                       style={styles.approveBtn}
-                      onPress={() => void approve(action!)}
-                      disabled={approving === action!.id}
+                      onPress={() => void (action ? approve(action) : approveOffice(row.camper))}
+                      disabled={approving === (action?.id ?? officeKey)}
                     >
-                      {approving === action!.id ? (
+                      {approving === (action?.id ?? officeKey) ? (
                         <ActivityIndicator size="small" color="#fff" />
                       ) : (
                         <>

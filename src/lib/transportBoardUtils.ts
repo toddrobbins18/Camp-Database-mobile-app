@@ -107,17 +107,23 @@ const assignDrivingTimes = (
   departureTime?: string | null,
   dwellMinutesPerStop = 0,
   campAddress: string = CAMP_LOCATION.address,
+  legMinutes?: number[],
 ): TransportRouteStop[] => {
   if (stops.length === 0) return stops;
   const startMinutes = parseDepartureToMinutes(departureTime);
   const useClock = startMinutes != null;
   let cumulativeMin = 0;
 
+  const useRoadLegs =
+    !!legMinutes &&
+    legMinutes.length === stops.length - 1 &&
+    legMinutes.some((minutes) => Number.isFinite(minutes) && minutes >= 1);
   let lastValid = stops[0];
   return stops.map((stop, i) => {
     if (i > 0) {
       const prev = lastValid ?? stops[i - 1];
-      cumulativeMin += drivingLegMinutes(prev.lat, prev.lng, stop.lat, stop.lng);
+      const road = useRoadLegs ? legMinutes![i - 1] ?? 0 : drivingLegMinutes(prev.lat, prev.lng, stop.lat, stop.lng);
+      cumulativeMin += road;
       const dwellFrom = stops[i - 1];
       if (
         dwellMinutesPerStop > 0 &&
@@ -150,6 +156,7 @@ const assignDrivingTimes = (
 export type BuildRouteStopsOptions = {
   dwellMinutesPerStop?: number;
   campLocation?: typeof CAMP_LOCATION;
+  legMinutes?: number[];
 };
 
 export const buildAMStops = (
@@ -163,6 +170,7 @@ export const buildAMStops = (
     departureTime,
     options?.dwellMinutesPerStop ?? 0,
     camp.address,
+    options?.legMinutes,
   );
 };
 
@@ -177,6 +185,7 @@ export const buildPMStops = (
     departureTime,
     options?.dwellMinutesPerStop ?? 0,
     camp.address,
+    options?.legMinutes,
   );
 };
 
