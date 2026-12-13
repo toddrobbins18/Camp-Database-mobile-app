@@ -10,7 +10,11 @@ export function isParentPortalThreadStarter(
 ): boolean {
   if (row.id !== rootId) return false;
   const text = String(row.content ?? '').trim();
-  return text.startsWith('Parent portal thread for');
+  return (
+    text.startsWith('Parent portal thread for') ||
+    text.startsWith('Group chat for ') ||
+    text.startsWith('Bus chat for ')
+  );
 }
 
 export function createChatThreadStyles(

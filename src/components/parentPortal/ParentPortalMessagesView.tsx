@@ -14,10 +14,16 @@ import { PP, ppFont, useParentPortalMainAreaHeight } from '../../lib/parentPorta
 import {
   listParentPortalThreads,
   openParentDivisionLeaderThread,
+  openParentAudienceChat,
+  listParentAudienceChats,
   fetchMessageRootById,
   parentPortalThreadListTitle,
   parentPortalThreadListSubtitle,
+  parentChatPreview,
+  isMissingPortalRpc,
   PARENT_DIVISION_LEADER_THREAD_KIND,
+  type ParentAudienceChatRow,
+  type ParentAudienceKind,
   type ParentPortalThreadRow,
 } from '../../lib/parentPortalMessaging';
 import { formatParentMessageListDate } from '../../lib/campTime';
@@ -96,6 +102,54 @@ function AudienceReplyScreen({
   );
 }
 
+function AudienceChatList({
+  kind,
+  chats,
+  notes,
+  onOpenChat,
+  onOpen,
+}: {
+  kind: ParentAudienceKind;
+  chats: ParentAudienceChatRow[];
+  notes: CampNote[];
+  onOpenChat: (row: ParentAudienceChatRow, kind: ParentAudienceKind) => void;
+  onOpen: (note: CampNote) => void;
+}) {
+  if (chats.length === 0 && notes.length === 0) {
+    return (
+      <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 16 }}>
+        <Text style={{ color: '#334155' }}>
+          {kind === 'group'
+            ? 'No group chats yet. They show up when a camper is in a group and a division leader is assigned to that group.'
+            : 'No bus chats yet. They show up when a camper is on a bus and a counselor is assigned to that bus.'}
+        </Text>
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      {chats.map((row) => (
+        <TouchableOpacity
+          key={`${kind}-${row.audience_label}`}
+          onPress={() => onOpenChat(row, kind)}
+          style={{ backgroundColor: '#fff', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#e2e8f0' }}
+        >
+          <Text style={{ color: '#475569', fontSize: 12, fontWeight: '700' }}>
+            {[row.audience_label, row.camper_names].filter(Boolean).join(' · ')}
+          </Text>
+          <Text style={{ color: '#0f172a', fontWeight: '700', marginTop: 2 }}>
+            {row.leader_name || (kind === 'bus' ? 'Bus counselor' : 'Division leader')}
+          </Text>
+          <Text style={{ color: '#1e293b', marginTop: 4 }} numberOfLines={2}>
+            {parentChatPreview(row.latest_preview)}
+          </Text>
+        </TouchableOpacity>
+      ))}
+      {notes.length > 0 ? <AudienceNoteList notes={notes} empty="" onOpen={onOpen} /> : null}
+    </View>
+  );
+}
+
 function AudienceNoteList({
   notes,
   empty,
@@ -137,6 +191,10 @@ export function ParentPortalMessagesView({
   const styles = useMemo(() => createStyles(colors, mainAreaHeight), [colors, mainAreaHeight]);
   const [sectionTab, setSectionTab] = useState<SectionTab>('chats');
   const [rows, setRows] = useState<ParentPortalThreadRow[]>([]);
+  const [audienceChats, setAudienceChats] = useState<Record<ParentAudienceKind, ParentAudienceChatRow[]>>({
+    group: [],
+    bus: [],
+  });
   const [campNotes, setCampNotes] = useState<CampNote[]>([]);
   const [openNote, setOpenNote] = useState<CampNote | null>(null);
   const [noteReplies, setNoteReplies] = useState<{ id: string; sender_id: string; sender_name: string | null; body: string }[]>([]);
@@ -175,6 +233,13 @@ export function ParentPortalMessagesView({
     const { rows: list, error } = await listParentPortalThreads(supabase, companyId);
     if (error) Alert.alert('Messages', error);
     setRows(list);
+    const [groupChats, busChats] = await Promise.all([
+      listParentAudienceChats(supabase, companyId, 'group'),
+      listParentAudienceChats(supabase, companyId, 'bus'),
+    ]);
+    const audienceError = groupChats.error || busChats.error;
+    if (audienceError && !isMissingPortalRpc(audienceError)) Alert.alert('Messages', audienceError);
+    setAudienceChats({ group: groupChats.rows, bus: busChats.rows });
     const notes = await supabase
       .from('parent_portal_announcements')
       .select('id, title, body, published_at, audience_kind, audience_label')
@@ -298,10 +363,46 @@ export function ParentPortalMessagesView({
     }
   };
 
+  const openAudienceChat = async (row: ParentAudienceChatRow, kind: ParentAudienceKind) => {
+    setOpening(true);
+    setOpenNote(null);
+    const synthetic: ParentPortalThreadRow = {
+      child_id: `audience-${kind}-${row.audience_label}`,
+      child_name: row.camper_names || row.audience_label,
+      group_name: row.audience_label,
+      division_leader_user_id: row.leader_user_id,
+      division_leader_name: row.leader_name,
+      thread_root_id: row.thread_root_id,
+      latest_preview: row.latest_preview,
+      latest_at: row.latest_at,
+    };
+    try {
+      const { threadRootId, error } = await openParentAudienceChat(
+        supabase,
+        companyId,
+        kind,
+        row.audience_label,
+      );
+      if (error || !threadRootId) {
+        Alert.alert('Messages', error ?? 'Could not open conversation');
+        return;
+      }
+      const { message, error: fetchErr } = await fetchMessageRootById(supabase, threadRootId);
+      if (fetchErr || !message) {
+        Alert.alert('Messages', fetchErr ?? 'Thread not found');
+        return;
+      }
+      await finishOpenThread(threadRootId, synthetic, message);
+    } finally {
+      setOpening(false);
+    }
+  };
+
   const threadMeta = () => ({
-    child_id: threadRoot?.child_id ?? activeRow?.child_id ?? null,
+    child_id: threadRoot?.child_id ?? null,
     family_id: threadRoot?.family_id ?? null,
-    thread_kind: PARENT_DIVISION_LEADER_THREAD_KIND,
+    thread_kind: threadRoot?.thread_kind ?? PARENT_DIVISION_LEADER_THREAD_KIND,
+    audience_key: threadRoot?.audience_key ?? null,
   });
 
   const sendThreadReply = async (replyText: string) => {
@@ -345,6 +446,7 @@ export function ParentPortalMessagesView({
           childId: meta.child_id,
           familyId: meta.family_id,
           threadKind: meta.thread_kind,
+          audienceKey: meta.audience_key,
         });
         if (mediaErr) throw new Error(mediaErr);
         setThreadPendingMedia(null);
@@ -361,6 +463,7 @@ export function ParentPortalMessagesView({
           child_id: meta.child_id,
           family_id: meta.family_id,
           thread_kind: meta.thread_kind,
+          audience_key: meta.audience_key,
         });
         if (error) throw error;
       }
@@ -498,9 +601,11 @@ export function ParentPortalMessagesView({
             }}
           />
         ) : (
-          <AudienceNoteList
-            notes={campNotes.filter((note) => note.audience_kind === (sectionTab === 'groups' ? 'group' : 'bus'))}
-            empty={sectionTab === 'groups' ? 'No group messages yet.' : 'No bus messages yet.'}
+          <AudienceChatList
+            kind={sectionTab === 'buses' ? 'bus' : 'group'}
+            chats={audienceChats[sectionTab === 'buses' ? 'bus' : 'group']}
+            notes={campNotes.filter((note) => note.audience_kind === (sectionTab === 'buses' ? 'bus' : 'group'))}
+            onOpenChat={(row, kind) => void openAudienceChat(row, kind)}
             onOpen={async (note) => {
               setOpenNote(note);
               const next = await supabase

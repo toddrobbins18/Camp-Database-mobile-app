@@ -104,3 +104,62 @@ export async function listStaffParentPortalInbox(
 }
 
 export const PARENT_DIVISION_LEADER_THREAD_KIND = 'parent_division_leader';
+
+export type ParentAudienceKind = 'group' | 'bus';
+
+export type ParentAudienceChatRow = {
+  audience_label: string;
+  leader_user_id: string;
+  leader_name: string | null;
+  camper_names: string | null;
+  thread_root_id: string | null;
+  latest_preview: string | null;
+  latest_at: string | null;
+};
+
+export function isMissingPortalRpc(error: string | null): boolean {
+  if (!error) return false;
+  const text = error.toLowerCase();
+  return text.includes('could not find the function') || text.includes('schema cache');
+}
+
+export function parentChatPreview(text: string | null | undefined, fallback = 'No messages yet'): string {
+  const value = (text ?? '').trim();
+  if (
+    !value ||
+    value.startsWith('Group chat for ') ||
+    value.startsWith('Bus chat for ') ||
+    value.startsWith('Parent portal thread for ')
+  ) {
+    return fallback;
+  }
+  return value;
+}
+
+export async function listParentAudienceChats(
+  supabase: SupabaseClient,
+  companyId: string,
+  kind: ParentAudienceKind,
+): Promise<{ rows: ParentAudienceChatRow[]; error: string | null }> {
+  const { data, error } = await supabase.rpc('list_parent_portal_audience_chats', {
+    _company_id: companyId,
+    _kind: kind,
+  });
+  if (error) return { rows: [], error: error.message };
+  return { rows: (data ?? []) as ParentAudienceChatRow[], error: null };
+}
+
+export async function openParentAudienceChat(
+  supabase: SupabaseClient,
+  companyId: string,
+  kind: ParentAudienceKind,
+  label: string,
+): Promise<{ threadRootId: string | null; error: string | null }> {
+  const { data, error } = await supabase.rpc('get_or_create_parent_audience_chat', {
+    _company_id: companyId,
+    _kind: kind,
+    _label: label,
+  });
+  if (error) return { threadRootId: null, error: error.message };
+  return { threadRootId: data as string, error: null };
+}

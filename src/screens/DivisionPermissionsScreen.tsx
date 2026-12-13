@@ -91,7 +91,61 @@ export const DivisionPermissionsScreen = ({ navigation }: any) => {
     const bulkUpdateMutation = useBulkUpdateDivisionPermissions();
 
     const [userDivisionPermissions, setUserDivisionPermissions] = useState<UserDivisionPermissions>({});
+    const [groupNames, setGroupNames] = useState<string[]>([]);
+    const [groupPermissions, setGroupPermissions] = useState<Record<string, Record<string, boolean>>>({});
     const [busyUserId, setBusyUserId] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!companyId) return;
+        let cancelled = false;
+        void (async () => {
+            const [namesResult, permsResult] = await Promise.all([
+                supabase.rpc('list_day_camp_group_names', { _company_id: companyId }),
+                supabase.rpc('list_group_leader_permissions', { _company_id: companyId }),
+            ]);
+            if (cancelled) return;
+            const missing = namesResult.error?.message?.toLowerCase().includes('could not find the function');
+            if (missing) return;
+            const names = ((namesResult.data ?? []) as { group_name: string }[]).map((row) => row.group_name);
+            const map: Record<string, Record<string, boolean>> = {};
+            for (const row of (permsResult.data ?? []) as { user_id: string; group_name: string; can_access: boolean }[]) {
+                if (!row.can_access) continue;
+                const match = names.find(
+                    (name) => name.trim().toLowerCase() === row.group_name.trim().toLowerCase(),
+                );
+                if (!match) continue;
+                map[row.user_id] = map[row.user_id] || {};
+                map[row.user_id][match] = true;
+            }
+            setGroupNames(names);
+            setGroupPermissions(map);
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [companyId]);
+
+    const handleToggleGroup = async (userId: string, groupName: string) => {
+        if (!companyId || busyUserId) return;
+        const previous = groupPermissions[userId]?.[groupName] ?? false;
+        const nextValue = !previous;
+        setGroupPermissions((prev) => ({
+            ...prev,
+            [userId]: { ...(prev[userId] || {}), [groupName]: nextValue },
+        }));
+        const { error } = await supabase.rpc('set_group_leader_permission', {
+            _user_id: userId,
+            _company_id: companyId,
+            _group_name: groupName,
+            _can_access: nextValue,
+        });
+        if (error) {
+            setGroupPermissions((prev) => ({
+                ...prev,
+                [userId]: { ...(prev[userId] || {}), [groupName]: previous },
+            }));
+        }
+    };
 
     useEffect(() => {
         if (!companyId) return;
@@ -317,6 +371,33 @@ export const DivisionPermissionsScreen = ({ navigation }: any) => {
                                     );
                                 })}
                             </View>
+                            {groupNames.length > 0 && user.role === 'division_leader' ? (
+                                <View style={styles.divisionsListContainer}>
+                                    <Text style={styles.otherRolesTitle}>Camp groups</Text>
+                                    <Text style={styles.otherRolesSubtitle}>
+                                        Families can message this leader for a camper in a checked group. A division with the same name counts as well.
+                                    </Text>
+                                    {groupNames.map((groupName) => {
+                                        const isEnabled = groupPermissions[user.id]?.[groupName] || false;
+                                        return (
+                                            <View key={groupName} style={styles.divisionItem}>
+                                                <View style={styles.divisionLeft}>
+                                                    <Ionicons name="people-outline" size={20} color={theme.colors.textSecondary} />
+                                                    <Text style={styles.divisionName}>{groupName}</Text>
+                                                </View>
+                                                <Switch
+                                                    value={isEnabled}
+                                                    onValueChange={() => void handleToggleGroup(user.id, groupName)}
+                                                    trackColor={{ false: '#e2e8f0', true: theme.colors.secondary }}
+                                                    thumbColor="#ffffff"
+                                                    ios_backgroundColor="#e2e8f0"
+                                                    disabled={isBusy}
+                                                />
+                                            </View>
+                                        );
+                                    })}
+                                </View>
+                            ) : null}
                         </StyledCard>
                     );
                 })}
