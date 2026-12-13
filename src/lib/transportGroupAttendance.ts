@@ -161,6 +161,35 @@ export async function loadGroupRoster(
   return out.sort((a, b) => a.groupName.localeCompare(b.groupName) || a.name.localeCompare(b.name));
 }
 
+export type AttendanceConflict = {
+  camperName: string;
+  groupName: string;
+  busStatus: 'present' | 'absent' | 'unmarked';
+  groupStatus: GroupAttendanceStatus;
+};
+
+export function findAttendanceConflicts(
+  camperBusStatus: Map<string, BusAttendanceStatus | 'unmarked'>,
+  groupRoster: GroupRosterCamper[],
+  groupAttendance: GroupAttendanceMap,
+): AttendanceConflict[] {
+  const conflicts: AttendanceConflict[] = [];
+  for (const c of groupRoster) {
+    const bus = camperBusStatus.get(normCamperName(c.name)) ?? 'unmarked';
+    const group = groupAttendance[c.key];
+    if (!group || bus === 'unmarked') continue;
+    if (bus !== group) {
+      conflicts.push({
+        camperName: c.name,
+        groupName: c.groupName,
+        busStatus: bus,
+        groupStatus: group,
+      });
+    }
+  }
+  return conflicts.sort((a, b) => a.camperName.localeCompare(b.camperName));
+}
+
 export function buildCamperBusStatus(
   busRoster: { key: string; name: string }[],
   busAttendance: BusAttendanceMap,

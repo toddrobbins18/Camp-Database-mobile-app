@@ -41,8 +41,16 @@ import {
   saveChangeSheetAttendanceSource,
   savePaperAttendanceSheet,
 } from '../lib/paperAttendanceStore';
-import { campersOnRoute } from '../lib/transportBusAttendance';
-import { loadGroupRoster, type GroupRosterCamper } from '../lib/transportGroupAttendance';
+import { campersOnRoute, loadBusAttendance, type BusAttendanceMap } from '../lib/transportBusAttendance';
+import {
+  buildCamperBusStatus,
+  findAttendanceConflicts,
+  loadGroupAttendance,
+  loadGroupRoster,
+  type AttendanceConflict,
+  type GroupAttendanceMap,
+  type GroupRosterCamper,
+} from '../lib/transportGroupAttendance';
 import { PARENT_TRANSPORT_CHANGE_SHEET_BUS } from '../lib/transportParentTransport';
 
 type RosterMark = { id: string; name: string; absent: boolean };
@@ -151,6 +159,11 @@ export function ConflictReviewScreen({ navigation }: { navigation: any }) {
   const [clearing, setClearing] = useState(false);
   const [busAbsents, setBusAbsents] = useState<PaperAbsentCamper[]>([]);
   const [groupAbsents, setGroupAbsents] = useState<PaperAbsentCamper[]>([]);
+  const [groupAttendance, setGroupAttendance] = useState<GroupAttendanceMap>({});
+  const [busAttendanceByRun, setBusAttendanceByRun] = useState<{ am: BusAttendanceMap; pm: BusAttendanceMap }>({
+    am: {},
+    pm: {},
+  });
   const [attendanceSource, setAttendanceSource] = useState<ChangeSheetAttendanceSource>('paperless');
   const pendingScanAbsents = useRef<Set<string> | null>(null);
 
@@ -163,6 +176,18 @@ export function ConflictReviewScreen({ navigation }: { navigation: any }) {
     () => reviewPaperAttendance(busAbsents, groupAbsents),
     [busAbsents, groupAbsents],
   );
+
+  const paperlessConflicts = useMemo(() => {
+    const rows: (AttendanceConflict & { run: 'AM' | 'PM' })[] = [];
+    for (const run of ['am', 'pm'] as const) {
+      const roster = routeMeta.flatMap((route) => campersOnRoute(route.id, coreStops[route.id] ?? []));
+      const busStatus = buildCamperBusStatus(roster, busAttendanceByRun[run]);
+      for (const conflict of findAttendanceConflicts(busStatus, groupRoster, groupAttendance)) {
+        rows.push({ ...conflict, run: run === 'am' ? 'AM' : 'PM' });
+      }
+    }
+    return rows;
+  }, [busAttendanceByRun, coreStops, groupAttendance, groupRoster, routeMeta]);
 
   const busOptions = useMemo(() => {
     const buses = routeMeta.map((r) => r.bus);
@@ -178,13 +203,18 @@ export function ConflictReviewScreen({ navigation }: { navigation: any }) {
 
   const loadLists = useCallback(async () => {
     if (!companyId || !season) return;
-    const [paper, source] = await Promise.all([
+    const [paper, source, groupAtt, busAm, busPm] = await Promise.all([
       loadPaperAttendance(supabase, companyId, season, sheetDate),
       loadChangeSheetAttendanceSource(supabase, companyId, season),
+      loadGroupAttendance(supabase, companyId, season, sheetDate),
+      loadBusAttendance(supabase, companyId, season, sheetDate, 'am'),
+      loadBusAttendance(supabase, companyId, season, sheetDate, 'pm'),
     ]);
     setBusAbsents(paper.bus);
     setGroupAbsents(paper.group);
     setAttendanceSource(source);
+    setGroupAttendance(groupAtt.records);
+    setBusAttendanceByRun({ am: busAm.records, pm: busPm.records });
   }, [companyId, season, sheetDate]);
 
   useEffect(() => {
@@ -605,10 +635,16 @@ export function ConflictReviewScreen({ navigation }: { navigation: any }) {
           </ScrollView>
         )}
         <Text style={styles.section}>Conflicts</Text>
-        {review.busOnly.length === 0 && review.groupOnly.length === 0 ? (
+        {review.busOnly.length === 0 && review.groupOnly.length === 0 && paperlessConflicts.length === 0 ? (
           <Text style={styles.empty}>No conflicts.</Text>
         ) : (
           <ScrollView style={styles.shortList} nestedScrollEnabled>
+            {paperlessConflicts.map((row) => (
+              <Text key={`pl-${row.run}-${row.camperName}`} style={styles.listLine}>
+                {row.camperName} · {row.run} bus {row.busStatus}, group {row.groupStatus}
+                {row.groupName ? ` · ${row.groupName}` : ''}
+              </Text>
+            ))}
             {review.busOnly.map((row) => (
               <Text key={`bo-${row.camperName}`} style={styles.listLine}>
                 {row.camperName} · bus only

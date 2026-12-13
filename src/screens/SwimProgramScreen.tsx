@@ -57,7 +57,11 @@ import {
 import { sendSwimProgressEmail } from '../lib/swimProgressApi';
 import { sendSwimBraceletEmail } from '../lib/swimBraceletApi';
 import { buildSwimProgressPdf } from '../lib/swimProgressPdf';
-import { swimProgressEmailSupported, type SwimProgressReportLevel } from '../lib/swimProgressSkills';
+import {
+  getSwimProgressLevelDef,
+  swimProgressEmailSupported,
+  type SwimProgressReportLevel,
+} from '../lib/swimProgressSkills';
 import { SwimGroupFormationPanel } from '../components/swim/SwimGroupFormationPanel';
 import { supabase } from '../lib/supabase';
 import { pickAndReadCsvText } from '../lib/pickCsvDocument';
@@ -88,16 +92,33 @@ function parseStoredDate(value: string): Date | undefined {
   return isValid(fallback) ? fallback : undefined;
 }
 
+function chartLineLabel(view: SwimLevelReportView, nestKey: string, fallback: string): string {
+  if (view !== 'red-cross-1') return fallback;
+  const def = getSwimProgressLevelDef('red-cross-1');
+  const skills = [
+    ...(def?.groups.flatMap((group) => group.skills) ?? []),
+    ...(def?.exitSkills ?? []),
+  ];
+  return skills.find((skill) => skill.nestKey === nestKey)?.label ?? fallback;
+}
+
+function skillMark(value: string): string {
+  if (value === 'A') return '✓';
+  return value || '—';
+}
+
 function OptionPicker({
   label,
   value,
   options,
   onChange,
+  formatValue,
 }: {
   label: string;
   value: string;
   options: readonly string[];
   onChange: (v: string) => void;
+  formatValue?: (value: string) => string;
 }) {
   const { brand, brandSoft } = useCampBrandTheme();
   const mergedOptions = useMemo(
@@ -109,7 +130,9 @@ function OptionPicker({
     <View style={styles.fieldBlock}>
       <Text style={styles.fieldLabel}>{label}</Text>
       <TouchableOpacity style={styles.pickerBtn} onPress={() => setOpen(true)}>
-        <Text style={[styles.pickerBtnText, !value && styles.pickerPlaceholder]}>{value || '—'}</Text>
+        <Text style={[styles.pickerBtnText, !value && styles.pickerPlaceholder]}>
+          {formatValue ? formatValue(value) : value || '—'}
+        </Text>
         <Ionicons name="chevron-down" size={16} color={theme.colors.textSecondary} />
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade">
@@ -130,7 +153,7 @@ function OptionPicker({
                   <Text
                     style={[styles.pickerOptionText, value === opt && { color: brand, fontWeight: '600' }]}
                   >
-                    {opt}
+                    {formatValue ? formatValue(opt) : opt}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -1081,7 +1104,11 @@ export function SwimProgramScreen({ navigation, initialTab = 'bracelets' }: Swim
                   { label: 'Tadpole', code: '1C', key: 'tadpole' as const, levelKey: 'tadpoleLevel' as const },
                 ] as const
               )
-                .filter((group) => swimLevelColumnVisible(levelReportView, `${group.key}Level`))
+                .filter((group) =>
+                  Array.from({ length: selectedLevel[group.key].length }, (_, i) => `${group.key}-${i}`).some((column) =>
+                    swimLevelColumnVisible(levelReportView, column),
+                  ),
+                )
                 .map((group) => (
                 <View key={group.key} style={styles.levelSection}>
                   <View style={styles.levelSectionHeader}>
@@ -1099,9 +1126,14 @@ export function SwimProgramScreen({ navigation, initialTab = 'bracelets' }: Swim
                     swimLevelColumnVisible(levelReportView, `${group.key}-${i}`) ? (
                       <OptionPicker
                         key={`${group.key}-${i}`}
-                        label={`${group.code}${i + 1}`}
+                        label={chartLineLabel(
+                          levelReportView,
+                          `${group.key}:${i}`,
+                          `${group.code}${i + 1}`,
+                        )}
                         value={skill}
                         options={SKILL_OPTIONS}
+                        formatValue={skillMark}
                         onChange={(v) => updateSkill(selectedLevel.id, group.key, i, v as SkillStatus)}
                       />
                     ) : null,
@@ -1117,9 +1149,10 @@ export function SwimProgramScreen({ navigation, initialTab = 'bracelets' }: Swim
                     swimLevelColumnVisible(levelReportView, `exit-${i}`) ? (
                       <OptionPicker
                         key={`exit-${i}`}
-                        label={`Exit ${i + 1}`}
+                        label={chartLineLabel(levelReportView, `exit:${i}`, `Exit ${i + 1}`)}
                         value={selectedLevel.exitSkills?.[i] ?? '—'}
                         options={SKILL_OPTIONS}
+                        formatValue={skillMark}
                         onChange={(v) => updateExitSkill(selectedLevel.id, i, v as SkillStatus)}
                       />
                     ) : null,

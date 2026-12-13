@@ -53,6 +53,7 @@ export type TransportRouteMapNativeProps = {
   onRequestNewRouteForCampers?: (camperIds: number[]) => void;
   onStopPress?: (routeId: number, stopIndex: number, stop: TransportRouteStop) => void;
   onUnplottedPress?: (camperId: number) => void;
+  focusPoint?: { lat: number; lng: number; key: string } | null;
 };
 
 function routeCoordinates(
@@ -119,9 +120,11 @@ export function TransportRouteMapNative({
   onRequestNewRouteForCampers,
   onStopPress,
   onUnplottedPress,
+  focusPoint,
 }: TransportRouteMapNativeProps) {
   const mapRef = useRef<MapView>(null);
   const hasFitRef = useRef(false);
+  const lastFocusKeyRef = useRef<string | null>(null);
   const [region, setRegion] = useState<Region | null>(null);
   const [lassoMode, setLassoMode] = useState(false);
   const [drawPath, setDrawPath] = useState<{ latitude: number; longitude: number }[]>([]);
@@ -190,6 +193,21 @@ export function TransportRouteMapNative({
     hasFitRef.current = true;
     fitAllPoints();
   }, [allPoints, fitAllPoints]);
+
+  useEffect(() => {
+    if (!focusPoint?.key || focusPoint.key === lastFocusKeyRef.current) return;
+    if (!Number.isFinite(focusPoint.lat) || !Number.isFinite(focusPoint.lng)) return;
+    lastFocusKeyRef.current = focusPoint.key;
+    const next: Region = {
+      latitude: focusPoint.lat,
+      longitude: focusPoint.lng,
+      latitudeDelta: 0.01,
+      longitudeDelta: 0.01,
+    };
+    hasFitRef.current = true;
+    mapRef.current?.animateToRegion(next, 350);
+    setRegion(next);
+  }, [focusPoint]);
 
   const zoomBy = useCallback(
     (factor: number) => {

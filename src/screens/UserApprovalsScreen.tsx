@@ -115,7 +115,9 @@ export const UserApprovalsScreen = ({ navigation }: any) => {
                                     <View style={styles.approvalCardHeader}>
                                         <View style={styles.approvalUserInfo}>
                                             <Text style={styles.approvalUserName}>{user.name}</Text>
-                                            <Text style={styles.approvalUserEmail}>{user.email}</Text>
+                                            {user.email && user.name !== user.email ? (
+                                                <Text style={styles.approvalUserEmail}>{user.email}</Text>
+                                            ) : null}
                                         </View>
                                         <View style={styles.pendingBadge}>
                                             <Ionicons name="time-outline" size={14} color={theme.colors.textSecondary} />

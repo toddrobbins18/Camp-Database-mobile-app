@@ -339,7 +339,7 @@ export const usePendingUsers = () => {
                 const pending = (data || []).filter((u: any) => u.approved !== true);
                 return pending.map((u: any) => ({
                     id: u.id,
-                    name: u.full_name || u.email?.split('@')[0] || 'No Name',
+                    name: (typeof u.full_name === 'string' ? u.full_name.trim() : '') || (u.email || '').trim() || 'No Name',
                     email: u.email || '',
                     requestedAt: u.approval_requested_at || u.created_at || new Date().toISOString()
                 }));

@@ -380,7 +380,16 @@ export function routeStopListLines(
   }
 
   const street = shortStopStreet(stop.address);
-  const names = (stop.camperNames ?? []).filter(Boolean);
+  const storedNames = (stop.camperNames ?? []).map((n) => n.trim()).filter(Boolean);
+  const fallbackName = stop.name?.trim() ?? '';
+  const fallbackIsStreet =
+    !fallbackName || fallbackName === street || fallbackName === stop.address.trim();
+  const names =
+    storedNames.length > 0
+      ? storedNames
+      : !fallbackIsStreet && fallbackName.includes(' ')
+        ? [fallbackName]
+        : [];
   const pending = (options.pendingNames ?? []).filter(Boolean);
 
   if (pending.length > 0) {

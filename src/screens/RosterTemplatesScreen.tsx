@@ -322,11 +322,48 @@ export const RosterTemplatesScreen = ({ navigation }: RosterTemplatesScreenProps
         return matchesSearch && matchesDivision;
     }).sort(compareByLastName);
 
+    const savedChildIds = useMemo(() => {
+        const current = new Set(campers.map((camper: Camper) => camper.id));
+        const ids = new Set<string>();
+        for (const template of existingTemplates as { roster_template_children?: { child_id?: string }[] }[]) {
+            for (const child of template.roster_template_children || []) {
+                if (child.child_id && !current.has(child.child_id)) ids.add(child.child_id);
+            }
+        }
+        return [...ids].sort();
+    }, [campers, existingTemplates]);
+
+    const { data: savedChildNames = {} } = useQuery({
+        queryKey: ['roster_template_saved_names', companyId, savedChildIds.join(',')],
+        enabled: !!companyId && savedChildIds.length > 0,
+        queryFn: async () => {
+            const names: Record<string, string> = {};
+            if (!companyId) return names;
+            for (let from = 0; from < savedChildIds.length; from += 200) {
+                const slice = savedChildIds.slice(from, from + 200);
+                const { data, error } = await supabase
+                    .from('children')
+                    .select('id, name')
+                    .eq('company_id', companyId)
+                    .in('id', slice);
+                if (error) throw error;
+                for (const row of data || []) {
+                    const name = row.name?.trim();
+                    if (row.id && name) names[row.id] = name;
+                }
+            }
+            return names;
+        },
+    });
+
     const camperNameById = useMemo(() => {
         const map = new Map<string, string>();
         campers.forEach((camper: Camper) => map.set(camper.id, camper.name));
+        for (const [id, name] of Object.entries(savedChildNames)) {
+            if (!map.has(id) && name) map.set(id, name);
+        }
         return map;
-    }, [campers]);
+    }, [campers, savedChildNames]);
 
     const handleSelectCamper = (camperId: string) => {
         setSelectedCampers((prev) =>
@@ -337,10 +374,14 @@ export const RosterTemplatesScreen = ({ navigation }: RosterTemplatesScreenProps
     };
 
     const handleSelectAll = () => {
-        if (selectedCampers.length === filteredCampers.length) {
-            setSelectedCampers([]);
+        const currentIds = new Set(filteredCampers.map((camper) => camper.id));
+        const kept = selectedCampers.filter((id) => !currentIds.has(id));
+        const allCurrentSelected =
+            filteredCampers.length > 0 && filteredCampers.every((camper) => selectedCampers.includes(camper.id));
+        if (allCurrentSelected) {
+            setSelectedCampers(kept);
         } else {
-            setSelectedCampers(filteredCampers.map((camper) => camper.id));
+            setSelectedCampers([...kept, ...filteredCampers.map((camper) => camper.id)]);
         }
     };
 

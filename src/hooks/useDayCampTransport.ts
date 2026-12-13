@@ -1499,6 +1499,57 @@ export function useDayCampTransport() {
     setUnplottedCampers((prev) => prev.filter((c) => c.id !== id));
   };
 
+  const addGuestStop = useCallback(
+    async (routeId: number, name: string, address: string) => {
+      const trimmedName = name.trim();
+      const trimmedAddress = address.trim();
+      if (!trimmedName || !trimmedAddress) {
+        toast('Name and address are required', undefined, true);
+        return false;
+      }
+      const geo = await geocodeAddress(trimmedAddress, geocodeCacheRef.current, useNsMappoint);
+      if (!isGeocodePoint(geo)) {
+        toast('Could not map address', geocodeFailureMessage(geo, trimmedAddress), true);
+        return false;
+      }
+      const pin = useNsMappoint ? snapToBundledGeocode(trimmedAddress, geo.lat, geo.lng) : geo;
+      const stop: TransportRouteStop = {
+        name: trimmedName,
+        address: trimmedAddress,
+        lat: pin.lat,
+        lng: pin.lng,
+        pickupTime: 'TBD',
+        passengers: 1,
+        camperNames: [trimmedName],
+        stopRole: 'guest',
+      };
+      setCoreStops((prev) => ({
+        ...prev,
+        [routeId]: [...(prev[routeId] || []), stop],
+      }));
+      markRoutesConfigured('manual');
+      toast('Stop added', `${trimmedName} is on this bus for times and directions.`);
+      return true;
+    },
+    [geocodeFailureMessage, markRoutesConfigured, toast, useNsMappoint],
+  );
+
+  const moveBus = useCallback(
+    (routeId: number, delta: -1 | 1) => {
+      setRouteMeta((prev) => {
+        const from = prev.findIndex((route) => route.id === routeId);
+        const to = from + delta;
+        if (from < 0 || to < 0 || to >= prev.length) return prev;
+        const next = [...prev];
+        const [item] = next.splice(from, 1);
+        next.splice(to, 0, item);
+        return next;
+      });
+      markRoutesConfigured('manual');
+    },
+    [markRoutesConfigured],
+  );
+
   const handleCSVImport = async (text: string) => {
     try {
       const rows = parseCSV(text);
@@ -2893,6 +2944,8 @@ export function useDayCampTransport() {
     handleRequestNewRouteForCampers,
     handleAddUnplottedCamper,
     handleRemoveUnplotted,
+    addGuestStop,
+    moveBus,
     handleApplyRouteTemplate,
     handleApplyHistoricalAssignments,
     handleRegeocodeAll,

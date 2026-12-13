@@ -69,6 +69,50 @@ import {
 
 type Tab = 'map' | 'unplotted' | 'pt' | 'reports';
 
+const DIRECTIONS_UNAVAILABLE = 'Turn-by-turn directions are unavailable. Use Open in Google Maps.';
+
+async function loadTurnByTurnSteps(coordinates: [number, number][]): Promise<{
+  steps: TurnByTurnStep[];
+  totalDistanceMi: number;
+  totalDurationSec: number;
+  error: string | null;
+}> {
+  let warning = DIRECTIONS_UNAVAILABLE;
+  try {
+    const { data, error } = await supabase.functions.invoke('route-optimizer', {
+      body: { action: 'directions', coordinates },
+    });
+    if (!error && !data?.error) {
+      const steps = (Array.isArray(data?.steps) ? data.steps : []) as TurnByTurnStep[];
+      if (steps.length > 0) {
+        return {
+          steps,
+          totalDistanceMi: data?.totalDistanceMi || 0,
+          totalDurationSec: data?.totalDurationSec || 0,
+          error: null,
+        };
+      }
+      if (typeof data?.warning === 'string' && data.warning.trim()) warning = data.warning;
+    } else if (error?.message) {
+      warning = error.message;
+    } else if (data?.error) {
+      warning = String(data.error);
+    }
+  } catch (e) {
+    warning = e instanceof Error ? e.message : String(e);
+  }
+  const osrm = await fetchOsrmTurnByTurn(coordinates);
+  if (osrm && osrm.steps.length > 0) {
+    return {
+      steps: osrm.steps,
+      totalDistanceMi: osrm.totalDistanceMi,
+      totalDurationSec: osrm.totalDurationSec,
+      error: null,
+    };
+  }
+  return { steps: [], totalDistanceMi: 0, totalDurationSec: 0, error: warning };
+}
+
 function ymdFromDate(d: Date) {
   return format(d, 'yyyy-MM-dd');
 }
@@ -158,6 +202,49 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showRouteSheet, setShowRouteSheet] = useState(true);
   const [showBlankOpenStops, setShowBlankOpenStops] = useState(false);
+  const [stopSearch, setStopSearch] = useState('');
+  const [mapFocus, setMapFocus] = useState<{ lat: number; lng: number; key: string } | null>(null);
+  const [guestStop, setGuestStop] = useState({
+    open: false,
+    routeId: null as number | null,
+    name: '',
+    address: '',
+    saving: false,
+  });
+  const stopSearchHits = useMemo(() => {
+    const q = stopSearch.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const hits: { key: string; label: string; sub: string; lat: number; lng: number; routeId?: number }[] = [];
+    for (const route of t.routes) {
+      for (const stop of route.stops) {
+        const names = (stop.camperNames ?? []).join(' ');
+        const hay = `${names} ${stop.name} ${stop.address}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+        if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) continue;
+        hits.push({
+          key: `${route.id}-${stop.address}-${names || stop.name}`,
+          label: names || stop.name,
+          sub: `${route.bus} · ${stop.address}`,
+          lat: stop.lat,
+          lng: stop.lng,
+          routeId: route.id,
+        });
+      }
+    }
+    for (const camper of t.unplottedForWeek) {
+      const hay = `${camper.name} ${camper.address}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+      if (!Number.isFinite(camper.lat) || !Number.isFinite(camper.lng)) continue;
+      hits.push({
+        key: `unplotted-${camper.id}`,
+        label: camper.name,
+        sub: `Unplotted · ${camper.address}`,
+        lat: camper.lat,
+        lng: camper.lng,
+      });
+    }
+    return hits.slice(0, 8);
+  }, [stopSearch, t.routes, t.unplottedForWeek]);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [showOverflow, setShowOverflow] = useState(false);
   const [directions, setDirections] = useState<{
@@ -339,36 +426,21 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
     });
     try {
       const coordinates = directionStops.map((s) => [s.lng, s.lat] as [number, number]);
-      const { data, error } = await supabase.functions.invoke('route-optimizer', {
-        body: { action: 'directions', coordinates },
-      });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      let steps = Array.isArray(data?.steps) ? data.steps : [];
-      let totalDistanceMi = data?.totalDistanceMi || 0;
-      let totalDurationSec = data?.totalDurationSec || 0;
-      if (steps.length === 0) {
-        const osrm = await fetchOsrmTurnByTurn(coordinates);
-        if (osrm && osrm.steps.length > 0) {
-          steps = osrm.steps;
-          totalDistanceMi = osrm.totalDistanceMi;
-          totalDurationSec = osrm.totalDurationSec;
-        }
-      }
-      if (steps.length === 0) {
+      const loaded = await loadTurnByTurnSteps(coordinates);
+      if (loaded.steps.length === 0) {
         setDirections((prev) => ({
           ...prev,
           loading: false,
-          error: data?.warning || 'Turn-by-turn directions are unavailable. Use Open in Google Maps.',
+          error: loaded.error || 'Turn-by-turn directions are unavailable. Use Open in Google Maps.',
         }));
         return;
       }
       setDirections((prev) => ({
         ...prev,
         loading: false,
-        totalDistanceMi,
-        totalDurationSec,
-        steps,
+        totalDistanceMi: loaded.totalDistanceMi,
+        totalDurationSec: loaded.totalDurationSec,
+        steps: loaded.steps,
       }));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -685,6 +757,7 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
             routes={mapDisplayedRoutes}
             allRoutes={t.allRoutes}
             unplottedCampers={t.unplottedForWeek}
+            focusPoint={mapFocus}
             liveBuses={liveBuses}
             campAddress={t.campLocation.address}
             campLat={t.campLocation.lat}
@@ -715,6 +788,29 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
 
       {showRouteSheet && (
         <View style={styles.routeSheet}>
+          <TextInput
+            style={styles.input}
+            placeholder="Find camper or address"
+            value={stopSearch}
+            onChangeText={setStopSearch}
+          />
+          {stopSearchHits.length > 0 ? (
+            <ScrollView style={styles.stopSearchHits} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+              {stopSearchHits.map((hit) => (
+                <TouchableOpacity
+                  key={hit.key}
+                  style={styles.stopSearchHit}
+                  onPress={() => {
+                    if (hit.routeId != null) t.selectRouteOnMap(hit.routeId);
+                    setMapFocus({ lat: hit.lat, lng: hit.lng, key: `${hit.key}-${Date.now()}` });
+                  }}
+                >
+                  <Text style={styles.stopSearchHitTitle} numberOfLines={1}>{hit.label}</Text>
+                  <Text style={styles.stopSearchHitSub} numberOfLines={1}>{hit.sub}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          ) : null}
           <View style={styles.routeSheetHeader}>
             <Text style={styles.routeSheetTitle}>
               {t.timeOfDay === 'am' ? 'AM Routes (→ Camp)' : 'PM Routes (Camp →)'}
@@ -771,6 +867,22 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
                       counselorStaffId: r.counselorPickup?.staffId ?? null,
                     })}>
                       <Ionicons name="create-outline" size={16} color={theme.colors.icon} />
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => t.moveBus(r.id, -1)} disabled={t.routeMeta[0]?.id === r.id}>
+                      <Ionicons name="chevron-back" size={16} color={theme.colors.icon} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => t.moveBus(r.id, 1)}
+                      disabled={t.routeMeta[t.routeMeta.length - 1]?.id === r.id}
+                    >
+                      <Ionicons name="chevron-forward" size={16} color={theme.colors.icon} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() =>
+                        setGuestStop({ open: true, routeId: r.id, name: '', address: '', saving: false })
+                      }
+                    >
+                      <Ionicons name="add" size={16} color={theme.colors.icon} />
                     </TouchableOpacity>
                     <TouchableOpacity onPress={() => t.handleOptimizeRoutes(r.id)} disabled={t.optimizing}>
                       <Ionicons name="sparkles-outline" size={16} color={theme.colors.icon} />
@@ -1150,6 +1262,54 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
         {activeTab === 'pt' && renderPtTab()}
         {activeTab === 'reports' && renderReportsTab()}
       </View>
+
+      <Modal visible={guestStop.open} transparent animationType="slide">
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setGuestStop((prev) => ({ ...prev, open: false, saving: false }))}
+        >
+          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.modalTitle}>Add non-camper stop</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Name"
+              value={guestStop.name}
+              onChangeText={(name) => setGuestStop((prev) => ({ ...prev, name }))}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Address"
+              value={guestStop.address}
+              onChangeText={(address) => setGuestStop((prev) => ({ ...prev, address }))}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalBtnOutline}
+                onPress={() => setGuestStop((prev) => ({ ...prev, open: false, saving: false }))}
+              >
+                <Text style={styles.modalBtnOutlineText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalBtnPrimary}
+                disabled={guestStop.saving}
+                onPress={() => {
+                  if (guestStop.routeId == null) return;
+                  setGuestStop((prev) => ({ ...prev, saving: true }));
+                  void t.addGuestStop(guestStop.routeId, guestStop.name, guestStop.address).then((ok) => {
+                    if (ok) {
+                      setGuestStop({ open: false, routeId: null, name: '', address: '', saving: false });
+                    } else {
+                      setGuestStop((prev) => ({ ...prev, saving: false }));
+                    }
+                  });
+                }}
+              >
+                <Text style={styles.modalBtnPrimaryText}>{guestStop.saving ? 'Adding…' : 'Add stop'}</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* Add Route Modal */}
       <Modal visible={t.addRouteOpen} transparent animationType="slide">
@@ -1565,6 +1725,7 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
           routes={mapDisplayedRoutes}
           allRoutes={t.allRoutes}
           unplottedCampers={t.unplottedForWeek}
+          focusPoint={mapFocus}
           liveBuses={liveBuses}
           campAddress={t.campLocation.address}
           campLat={t.campLocation.lat}
@@ -1733,7 +1894,11 @@ const styles = StyleSheet.create({
   mapLoadingText: { fontSize: 12, color: theme.colors.textSecondary },
   routeSheetToggle: { position: 'absolute', top: 8, right: 8, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: theme.colors.border },
   routeSheetToggleText: { fontSize: 11, color: theme.colors.text },
-  routeSheet: { maxHeight: 200, borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface, paddingVertical: 8 },
+  stopSearchHits: { maxHeight: 140, marginBottom: 8 },
+  stopSearchHit: { paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: theme.colors.border },
+  stopSearchHitTitle: { fontSize: 13, fontWeight: '600', color: theme.colors.text },
+  stopSearchHitSub: { fontSize: 11, color: theme.colors.textSecondary },
+  routeSheet: { maxHeight: 460, borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface, paddingVertical: 8 },
   routeSheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: theme.spacing.md, marginBottom: 6 },
   routeSheetTitle: { fontSize: 11, fontWeight: '600', color: theme.colors.textSecondary, textTransform: 'uppercase' },
   routeSheetActions: { flexDirection: 'row', gap: 12 },
@@ -1756,7 +1921,7 @@ const styles = StyleSheet.create({
   routeBus: { flex: 1, fontSize: 13, fontWeight: '600', color: theme.colors.text },
   routeName: { fontSize: 10, color: theme.colors.textSecondary, marginTop: 2 },
   routeMeta: { fontSize: 10, color: theme.colors.textSecondary, marginTop: 2 },
-  stopList: { maxHeight: 110, marginTop: 6 },
+  stopList: { maxHeight: 220, marginTop: 6 },
   stopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingVertical: 3 },
   stopTextCol: { flex: 1, minWidth: 0 },
   stopNumber: {

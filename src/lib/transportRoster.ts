@@ -67,7 +67,7 @@ export type TransportRouteStop = {
   passengers: number;
   camperNames?: string[];
   /** Crew pickup — not a camper. Injected on AM first / PM last. */
-  stopRole?: 'counselor';
+  stopRole?: 'counselor' | 'guest';
 };
 
 export type TransportRouteMeta = {
