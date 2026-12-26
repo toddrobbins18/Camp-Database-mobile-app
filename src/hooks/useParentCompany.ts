@@ -29,7 +29,7 @@ function companyFromContext(
   };
 }
 
-export function useParentCompany() {
+export function useParentCompany(options?: { matchEmailOnly?: boolean }) {
   const {
     companySlug: contextSlug,
     companyId: contextCompanyId,
@@ -64,9 +64,13 @@ export function useParentCompany() {
       if (!companyId) setLoading(true);
 
       const stored = await AsyncStorage.getItem(PARENT_PORTAL_COMPANY_SLUG_KEY);
-      const slug = pickedSlug ?? contextSlug ?? stored ?? DEFAULT_COMPANY_SLUG;
+      const slug = options?.matchEmailOnly
+        ? pickedSlug ?? null
+        : pickedSlug ?? contextSlug ?? stored ?? DEFAULT_COMPANY_SLUG;
 
-      if (slug) await AsyncStorage.setItem(PARENT_PORTAL_COMPANY_SLUG_KEY, slug);
+      if (slug && !options?.matchEmailOnly) {
+        await AsyncStorage.setItem(PARENT_PORTAL_COMPANY_SLUG_KEY, slug);
+      }
 
       if (!slug) {
         if (!cancelled) {
@@ -132,6 +136,7 @@ export function useParentCompany() {
       cancelled = true;
     };
   }, [
+    options?.matchEmailOnly,
     pickedSlug,
     contextSlug,
     contextCompanyId,

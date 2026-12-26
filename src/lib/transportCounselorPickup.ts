@@ -2,6 +2,9 @@ import type { TransportRouteStop } from './transportRoster';
 
 /** Map / list badge for a bus counselor pickup (camp uses "C"). */
 export const BUS_COUNSELOR_STOP_LABEL = 'S';
+/** Map / list badge for a staff member riding as a passenger (not a camper, not the bus counselor). */
+export const STAFF_PASSENGER_STOP_LABEL = 'P';
+export const STAFF_PASSENGER_COLOR = '#7c3aed';
 
 export type BusCounselorPickup = {
   staffId?: string | null;
@@ -15,6 +18,55 @@ export function isCounselorPickupStop(
   stop: { stopRole?: string | null } | null | undefined,
 ): boolean {
   return stop?.stopRole === 'counselor';
+}
+
+/** Staff riding the bus (saved as guest). Not a camper and not the bus counselor. */
+export function isStaffPassengerStop(
+  stop: { stopRole?: string | null } | null | undefined,
+): boolean {
+  const role = stop?.stopRole;
+  return role === 'guest' || role === 'staff';
+}
+
+export function countCamperPassengers(
+  stops: { address?: string; passengers?: number; stopRole?: string | null }[],
+  campAddress?: string,
+): number {
+  return stops.reduce((sum, stop) => {
+    if (campAddress && stop.address === campAddress) return sum;
+    if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return sum;
+    return sum + (stop.passengers || 0);
+  }, 0);
+}
+
+/** Person name for a staff passenger, even if a camper cleanup rewrote the stop title to the street. */
+export function staffPassengerStopTitle(stop: {
+  name?: string | null;
+  address?: string | null;
+  camperNames?: string[] | null;
+}): string {
+  const street = (stop.address ?? '').split(',')[0]?.trim().toLowerCase() ?? '';
+  const candidates = [...(stop.camperNames ?? []), stop.name ?? '']
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const person = candidates.find((name) => name.toLowerCase() !== street && !/^open stop/i.test(name));
+  return person || 'Staff passenger';
+}
+
+export function routeSummaryStopFields(stop: {
+  name: string;
+  address?: string | null;
+  passengers?: number;
+  camperNames?: string[] | null;
+  stopRole?: string | null;
+}): { stopName: string; passengers: number } {
+  if (isStaffPassengerStop(stop)) {
+    return {
+      stopName: `${staffPassengerStopTitle(stop)} (staff)`,
+      passengers: Math.max(1, stop.passengers || 0),
+    };
+  }
+  return { stopName: stop.name, passengers: stop.passengers ?? 0 };
 }
 
 export function isValidBusCounselorPickup(

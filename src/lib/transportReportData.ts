@@ -8,7 +8,7 @@ import {
 } from "./transportCamperBusRun";
 import { type ParentTransportCamper } from "./transportParentTransport";
 import type { TransportRouteMeta, TransportRouteStop } from "./transportRoster";
-import { withCounselorPickupStops } from "./transportCounselorPickup";
+import { routeSummaryStopFields, withCounselorPickupStops } from "./transportCounselorPickup";
 import { loadRouteReferenceAssignments } from "./routeReferenceWarehouse";
 import type { BubbleSheetCamper } from "./transportBubbleSheetPdf";
 import type { GroupReportCamper } from "./transportCampMinderReportsPdf";
@@ -346,14 +346,15 @@ export function buildRouteSummaryRows(
   for (const route of routes) {
     const stops = withCounselorPickupStops(coreStops[route.id] ?? [], route.counselorPickup, period);
     stops.forEach((stop, index) => {
+      const summary = routeSummaryStopFields(stop);
       rows.push({
         routeName: route.name,
         bus: route.bus,
         stopNumber: index + 1,
-        stopName: stop.name,
+        stopName: summary.stopName,
         address: stop.address,
         pickupTime: stop.pickupTime,
-        passengers: stop.passengers,
+        passengers: summary.passengers,
       });
     });
   }

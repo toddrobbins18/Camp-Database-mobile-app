@@ -172,7 +172,6 @@ import { useBusCounselorNavScope } from '../hooks/useBusCounselorNavScope';
 import { withMenuPermission } from '../components/MenuPermissionGate';
 import { useMessagesRealtimeSync } from '../api/messages';
 import { useInboxUnreadCount } from '../hooks/useInboxUnreadCount';
-import { useParentAnnouncementNotifications } from '../lib/parentAnnouncementNotifications';
 import { registerExpoPushToken } from '../lib/expoPushRegistration';
 import { useInboxNotificationDeepLink } from '../lib/inboxNotificationNavigation';
 import {
@@ -900,7 +899,6 @@ const MainAppNavigator = () => {
     }, [realtimeUserId]);
 
     useMessagesRealtimeSync(realtimeUserId);
-    useParentAnnouncementNotifications(realtimeUserId);
 
     const drawer = (
         <Drawer.Navigator

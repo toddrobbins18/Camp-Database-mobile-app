@@ -24,7 +24,7 @@ export async function ensureInboxNotificationChannel(): Promise<void> {
     if (Platform.OS !== 'android') return;
     await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL, {
         name: 'Messages',
-        importance: Notifications.AndroidImportance.DEFAULT,
+        importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#2563eb',
     });

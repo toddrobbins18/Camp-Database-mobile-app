@@ -2,8 +2,6 @@ import { useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import { showNewInboxMessageNotification } from '../lib/inboxLocalNotification';
-import { planInboxPushForInsert } from '../lib/messagePushFromRow';
 import { canonicalProfileUuid, fetchMessageProfileLabels, rowParticipantIds } from '../lib/messageProfiles';
 import { enqueueSync, getCachedJson, isOnlineNow, listQueued, setCachedJson } from '../offline/engine';
 import {
@@ -456,41 +454,8 @@ export function useMessagesRealtimeSync(userId: string | null) {
                         }
                     }
 
-                    if (payload.eventType === 'INSERT' && newRow?.id) {
-                        void (async () => {
-                            if (newRow.thread_kind === 'division_channel') return;
-
-                            let plan = planInboxPushForInsert(newRow, userId);
-                            if (!plan) return;
-
-                            if (
-                                plan.data.activeView === 'families' &&
-                                newRow.thread_kind === 'parent_division_leader'
-                            ) {
-                                const { data: fam } = await supabase
-                                    .from('families')
-                                    .select('id')
-                                    .eq('user_id', userId)
-                                    .limit(1)
-                                    .maybeSingle();
-                                if (fam?.id) {
-                                    plan = {
-                                        ...plan,
-                                        data: {
-                                            ...plan.data,
-                                            activeView: 'parent_portal',
-                                        },
-                                    };
-                                }
-                            }
-
-                            void showNewInboxMessageNotification(
-                                plan.title,
-                                plan.body,
-                                plan.data,
-                            );
-                        })();
-                    }
+                    // Phone alerts are sent by the database trigger (Expo push),
+                    // including when this app is closed. This listener only refreshes lists.
                 },
             )
             .subscribe();

@@ -28,7 +28,7 @@ import {
   sanitizeTransportGeocodeAddress,
 } from './transportAddressNormalize';
 import type { TransportBoardSettings } from './transportBoardSettings';
-import type { BusCounselorPickup } from './transportCounselorPickup';
+import { isCounselorPickupStop, isStaffPassengerStop, type BusCounselorPickup } from './transportCounselorPickup';
 
 export {
   getBundledMappointRoutesCsv2026,
@@ -66,7 +66,7 @@ export type TransportRouteStop = {
   pickupTime: string;
   passengers: number;
   camperNames?: string[];
-  /** Crew pickup — not a camper. Injected on AM first / PM last. */
+  /** Counselor pickup, or a staff passenger riding the bus (guest). */
   stopRole?: 'counselor' | 'guest';
 };
 
@@ -234,6 +234,7 @@ export function pruneEmptyPassengerStops(
   for (const [routeId, stops] of Object.entries(coreStops)) {
     out[Number(routeId)] = (stops ?? []).filter((stop) => {
       if (stop.address.trim().toLowerCase() === normCamp) return true;
+      if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return true;
       return riderNamesFromStop(stop).length > 0;
     });
   }
@@ -248,6 +249,7 @@ export function pruneCoreStopsToSeasonRoster(
   const out: Record<number, TransportRouteStop[]> = {};
   for (const [routeId, stops] of Object.entries(coreStops)) {
     out[Number(routeId)] = (stops ?? []).map((stop) => {
+      if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return stop;
       const riders = riderNamesFromStop(stop).filter((name) => enrolledNames.has(normName(name)));
       if (riders.length === 0) {
         return {
@@ -419,7 +421,7 @@ export function repinTransportBoardCoordinates(options: {
   const coreStops: Record<number, TransportRouteStop[]> = {};
   for (const [routeId, stops] of Object.entries(options.coreStops)) {
     coreStops[Number(routeId)] = (stops ?? []).map((stop) => {
-      if (!useBundledMappoint) return stop;
+      if (!useBundledMappoint || isStaffPassengerStop(stop) || isCounselorPickupStop(stop)) return stop;
       const snapped = snapToBundledGeocode(stop.address || '', stop.lat, stop.lng);
       if (snapped.lat === stop.lat && snapped.lng === stop.lng) return stop;
       movedCount += 1;
@@ -441,6 +443,7 @@ export function camperNamesOnBoard(coreStops: Record<number, TransportRouteStop[
   const names = new Set<string>();
   for (const stops of Object.values(coreStops)) {
     for (const stop of stops ?? []) {
+      if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) continue;
       for (const n of stop.camperNames?.length ? stop.camperNames : [stop.name]) {
         if (n.trim()) names.add(normName(n));
       }

@@ -1,5 +1,11 @@
 import type { TransportRouteStop } from './transportRoster';
-import { BUS_COUNSELOR_STOP_LABEL, isCounselorPickupStop } from './transportCounselorPickup';
+import {
+  BUS_COUNSELOR_STOP_LABEL,
+  STAFF_PASSENGER_STOP_LABEL,
+  isCounselorPickupStop,
+  isStaffPassengerStop,
+  staffPassengerStopTitle,
+} from './transportCounselorPickup';
 import { NORTH_SHORE_CAMP_LOCATION } from '../constants/camps';
 
 export const ROUTE_COLORS = [
@@ -378,6 +384,15 @@ export function routeStopListLines(
       camperNames: [],
     };
   }
+  if (isStaffPassengerStop(stop)) {
+    const street = shortStopStreet(stop.address);
+    return {
+      title: staffPassengerStopTitle(stop),
+      subtitle: street ? `${street} · staff passenger` : 'Staff passenger',
+      isOpenStop: false,
+      camperNames: [],
+    };
+  }
 
   const street = shortStopStreet(stop.address);
   const storedNames = (stop.camperNames ?? []).map((n) => n.trim()).filter(Boolean);
@@ -426,9 +441,14 @@ export function getRouteStopLabel(
   const stop = stops[index];
   if (normAddr(stop.address) === normAddr(campAddress)) return 'C';
   if (isCounselorPickupStop(stop)) return BUS_COUNSELOR_STOP_LABEL;
+  if (isStaffPassengerStop(stop)) return STAFF_PASSENGER_STOP_LABEL;
   let num = 0;
   for (let j = 0; j <= index; j++) {
-    if (normAddr(stops[j].address) === normAddr(campAddress) || isCounselorPickupStop(stops[j])) continue;
+    if (
+      normAddr(stops[j].address) === normAddr(campAddress)
+      || isCounselorPickupStop(stops[j])
+      || isStaffPassengerStop(stops[j])
+    ) continue;
     num++;
   }
   return String(num);

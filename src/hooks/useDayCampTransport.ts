@@ -14,9 +14,11 @@ import { DEFAULT_SEASON } from '../constants/seasonConstants';
 import { parseCSV, pickFirst } from '../lib/sunshineCsv';
 import { pickAndReadCsvText } from '../lib/pickCsvDocument';
 import {
+  lookupBundledMappointGeocode,
   pinAtBundledStreet,
   resolveBundledGeocodeResult,
   snapToBundledGeocode,
+  staffStopPinnedToCamperCache,
 } from '../lib/mappointTransportImport';
 import {
   applyRouteOverrides,
@@ -163,6 +165,7 @@ import {
 } from '../lib/transportGeocode';
 import {
   coreIndexFromDisplayStops,
+  countCamperPassengers,
   isValidBusCounselorPickup,
   parseBusCounselorPickup,
   routeStopsForTiming,
@@ -574,13 +577,33 @@ export function useDayCampTransport() {
     async (payload: TransportBoardPayload, source?: 'supabase' | 'cache') => {
       if (!companyId || !season) return;
       const normalized = await normalizeTransportBoardForSeason(supabase, companyId, season, payload);
+      let repairedStops = normalized.coreStops;
+      let pinsChanged = false;
+      for (const [routeId, stops] of Object.entries(repairedStops)) {
+        const updated = [];
+        for (const stop of stops ?? []) {
+          if (!staffStopPinnedToCamperCache(stop)) {
+            updated.push(stop);
+            continue;
+          }
+          const geo = await geocodeAddress(stop.address, new TransportGeocodeCache(), false);
+          if (isGeocodePoint(geo)) {
+            pinsChanged = true;
+            updated.push({ ...stop, lat: geo.lat, lng: geo.lng });
+          } else {
+            updated.push(stop);
+          }
+        }
+        repairedStops = { ...repairedStops, [Number(routeId)]: updated };
+      }
+      const boardForSeason = pinsChanged ? { ...normalized, coreStops: repairedStops } : normalized;
       const strippedLegacyRoutes =
         season !== '2026' && countBoardStops(payload.coreStops) > 0 && !payload.routesConfigured;
-      const rosterSyncChanged = transportBoardSeasonSyncChanged(payload, normalized);
-      applyBoardPayload(normalized, source);
+      const rosterSyncChanged = transportBoardSeasonSyncChanged(payload, boardForSeason);
+      applyBoardPayload(boardForSeason, source);
       if (strippedLegacyRoutes || rosterSyncChanged) {
         await persistBoard({
-          ...normalized,
+          ...boardForSeason,
           ...(strippedLegacyRoutes
             ? {
                 routesConfigured: false,
@@ -1016,7 +1039,7 @@ export function useDayCampTransport() {
           tod,
           includeCounselorInRouteTime,
         );
-        const campers = core.reduce((sum, s) => sum + s.passengers, 0);
+        const campers = countCamperPassengers(core);
         return {
           ...meta,
           stops,
@@ -1507,17 +1530,19 @@ export function useDayCampTransport() {
         toast('Name and address are required', undefined, true);
         return false;
       }
-      const geo = await geocodeAddress(trimmedAddress, geocodeCacheRef.current, useNsMappoint);
+      const exact = lookupBundledMappointGeocode(trimmedAddress);
+      const geo = exact
+        ? { lat: exact.lat, lng: exact.lng }
+        : await geocodeAddress(trimmedAddress, new TransportGeocodeCache(), false);
       if (!isGeocodePoint(geo)) {
         toast('Could not map address', geocodeFailureMessage(geo, trimmedAddress), true);
         return false;
       }
-      const pin = useNsMappoint ? snapToBundledGeocode(trimmedAddress, geo.lat, geo.lng) : geo;
       const stop: TransportRouteStop = {
         name: trimmedName,
         address: trimmedAddress,
-        lat: pin.lat,
-        lng: pin.lng,
+        lat: geo.lat,
+        lng: geo.lng,
         pickupTime: 'TBD',
         passengers: 1,
         camperNames: [trimmedName],
@@ -1528,7 +1553,7 @@ export function useDayCampTransport() {
         [routeId]: [...(prev[routeId] || []), stop],
       }));
       markRoutesConfigured('manual');
-      toast('Stop added', `${trimmedName} is on this bus for times and directions.`);
+      toast('Staff passenger added', `${trimmedName} is on this bus as a passenger, not a camper.`);
       return true;
     },
     [geocodeFailureMessage, markRoutesConfigured, toast, useNsMappoint],

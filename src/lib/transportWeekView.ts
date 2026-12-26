@@ -2,7 +2,7 @@ import { camperEnrolledInWeek } from './enrollmentWeekCalendar';
 import { normCamperName } from './transportGroupAttendance';
 import { CAMP_LOCATION } from './transportBoardUtils';
 import { isValidRouteCoordinate } from './transportRouteStops';
-import { isCounselorPickupStop } from './transportCounselorPickup';
+import { countCamperPassengers, isCounselorPickupStop, isStaffPassengerStop } from './transportCounselorPickup';
 
 export type CamperEnrollmentInfo = {
   enrolledWeeks?: number[];
@@ -50,7 +50,10 @@ export function buildCamperEnrollmentLookup(
   return map;
 }
 
-export function stopRiderNames(stop: Pick<RouteStopLike, 'name' | 'passengers' | 'camperNames'>): string[] {
+export function stopRiderNames(
+  stop: Pick<RouteStopLike, 'name' | 'passengers' | 'camperNames' | 'stopRole'>,
+): string[] {
+  if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return [];
   const names = (stop.camperNames ?? []).filter(Boolean);
   if (names.length > 0) return names;
   if ((stop.passengers ?? 0) > 0 && stop.name?.trim()) return [stop.name.trim()];
@@ -123,9 +126,7 @@ export function pruneRouteStopsWithNoRiders<T extends RouteLike>(
       if ((s.passengers ?? 0) > 0 || (s.camperNames?.length ?? 0) > 0) return true;
       return false;
     });
-    const campers = stops
-      .filter((s) => s.address !== campAddress)
-      .reduce((sum, s) => sum + (s.passengers || 0), 0);
+    const campers = countCamperPassengers(stops, campAddress);
     return { ...route, stops, campers };
   });
 }
@@ -137,9 +138,7 @@ export function applySeasonRosterToRoutes<T extends RouteLike>(
 ): T[] {
   const filtered = routes.map((route) => {
     const stops = route.stops.map((s) => filterStopToSeasonRoster(s, seasonRosterNames, campAddress));
-    const campers = stops
-      .filter((s) => s.address !== campAddress)
-      .reduce((sum, s) => sum + (s.passengers || 0), 0);
+    const campers = countCamperPassengers(stops, campAddress);
     return { ...route, stops, campers };
   });
   return pruneRouteStopsWithNoRiders(filtered, campAddress);
@@ -156,9 +155,7 @@ export function applyEnrollmentWeekToRoutes<T extends RouteLike>(
     const stops = route.stops.map((s) =>
       filterStopForEnrollmentWeek(s, weekNumber, lookup, campAddress),
     );
-    const campers = stops
-      .filter((s) => s.address !== campAddress)
-      .reduce((sum, s) => sum + (s.passengers || 0), 0);
+    const campers = countCamperPassengers(stops, campAddress);
     return { ...route, stops, campers };
   });
   return pruneRouteStopsWithNoRiders(filtered, campAddress);

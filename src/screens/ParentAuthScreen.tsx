@@ -22,7 +22,13 @@ import { useParentPortalColors } from '../components/parentPortal/ParentPortalSh
 import { NestSandboxParentFlowGuide } from '../components/parentPortal/NestSandboxParentFlowGuide';
 import { isNestSandboxParentTraining } from '../lib/nestSandboxParentDemo';
 import { resolveParentPortalHeroImageSource } from '../lib/parentPortalTheme';
-import { rememberParentCampForSignedInUser } from '../lib/parentFamilyLink';
+import {
+  ensureParentAccount,
+  lookupParentCampByEmail,
+  PARENT_EMAIL_CONFIRM_URL,
+  parentEmailIsConfirmed,
+  rememberParentCampForSignedInUser,
+} from '../lib/parentFamilyLink';
 import { sidebarBackgroundHexFromBrandHex } from '../theme/sidebarFromBrandColor';
 
 type Props = {
@@ -45,12 +51,14 @@ function ParentLoginFields({
   large,
   onLogin,
   onForgot,
+  onEmailChange,
 }: {
   loading: boolean;
   brand: string;
   large?: boolean;
   onLogin: (email: string, password: string) => void;
   onForgot: (email: string) => void;
+  onEmailChange?: (email: string) => void;
 }) {
   const emailRef = useRef('');
   const passwordRef = useRef('');
@@ -72,6 +80,7 @@ function ParentLoginFields({
         importantForAutofill="no"
         onChangeText={(value) => {
           emailRef.current = value;
+          onEmailChange?.(value);
         }}
       />
       <Text style={[styles.label, { color: '#0f172a' }]}>Password</Text>
@@ -141,7 +150,8 @@ export function ParentAuthScreen({
   compact = false,
   header,
 }: Props) {
-  const { companyId, companySlug, companyName, themeColor, loading: companyLoading } = useParentCompany();
+  const { companyId, companySlug, companyName, themeColor, loading: companyLoading, chooseCamp } =
+    useParentCompany({ matchEmailOnly: compact });
   const colors = useParentPortalColors(themeColor, companySlug);
   const { data: roleData, isLoading: roleLoading } = useRole(companyId);
   const heroSource = resolveParentPortalHeroImageSource(companySlug);
@@ -167,12 +177,25 @@ export function ParentAuthScreen({
 
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       setSessionChecked(true);
+      if (session && !parentEmailIsConfirmed(session.user)) {
+        await supabase.auth.signOut();
+        return;
+      }
       if (!session) return;
       if (isStaffPreview) return;
-      await rememberParentCampForSignedInUser(supabase);
+      const linked = await rememberParentCampForSignedInUser(supabase);
+      if (linked) {
+        await chooseCamp(linked.slug);
+        await ensureParentAccount(supabase, linked.companyId);
+      }
       onAuthenticated?.();
     });
   }, [roleLoading, companyLoading, isStaffPreview, onAuthenticated]);
+
+  const showCampForEmail = async (raw: string) => {
+    const match = await lookupParentCampByEmail(supabase, raw);
+    if (match) await chooseCamp(match.slug);
+  };
 
   const handleLogin = async (nextEmail: string, nextPassword: string) => {
     setLoading(true);
@@ -182,7 +205,18 @@ export function ParentAuthScreen({
     });
     if (error) {
       setLoading(false);
-      Alert.alert('Sign in failed', error.message);
+      const needsConfirm = /confirm/i.test(error.message);
+      Alert.alert(
+        needsConfirm ? 'Confirm your email' : 'Sign in failed',
+        needsConfirm ? 'Open the verification link we sent, then sign in.' : error.message,
+      );
+      return;
+    }
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!parentEmailIsConfirmed(user)) {
+      setLoading(false);
+      await supabase.auth.signOut();
+      Alert.alert('Confirm your email', 'Open the verification link we sent, then sign in.');
       return;
     }
     const linked = await rememberParentCampForSignedInUser(supabase);
@@ -192,42 +226,48 @@ export function ParentAuthScreen({
       Alert.alert('Not linked', 'This email is not tied to a camper yet.');
       return;
     }
+    await chooseCamp(linked.slug);
+    await ensureParentAccount(supabase, linked.companyId);
     onAuthenticated?.();
   };
 
   const handleSignUp = async () => {
     setLoading(true);
+    const match = await lookupParentCampByEmail(supabase, suEmail);
+    if (!match) {
+      setLoading(false);
+      Alert.alert('Not linked', 'Use the email already on your camper. That email chooses the camp.');
+      return;
+    }
+    await chooseCamp(match.slug);
     const { data, error } = await supabase.auth.signUp({
-      email: suEmail,
+      email: suEmail.trim(),
       password: suPassword,
-      options: { data: { full_name: contactName } },
+      options: {
+        data: { full_name: contactName, family_name: familyName, phone },
+        emailRedirectTo: PARENT_EMAIL_CONFIRM_URL,
+      },
     });
     if (error) {
       setLoading(false);
       Alert.alert('Sign up failed', error.message);
       return;
     }
-    if (data.session) {
-      const linked = await rememberParentCampForSignedInUser(supabase);
-      if (!linked) {
-        setLoading(false);
-        await supabase.auth.signOut();
-        Alert.alert('Not linked', 'This email is not tied to a camper yet.');
-        return;
-      }
-      const { error: rpcErr } = await supabase.rpc('register_parent_account', {
-        _company_id: linked.companyId,
-        _family_name: familyName,
-        _primary_contact_name: contactName,
-        _phone: phone,
-      });
+    if (!data.session || !parentEmailIsConfirmed(data.user)) {
+      if (data.session) await supabase.auth.signOut();
       setLoading(false);
-      if (rpcErr) Alert.alert('Account setup failed', rpcErr.message);
-      else onAuthenticated?.();
-    } else {
-      setLoading(false);
-      Alert.alert('Check your email', 'Confirm your account to continue.');
+      Alert.alert('Check your email', 'We sent a verification link. Open it, then come back and sign in.');
+      return;
     }
+    const { error: rpcErr } = await supabase.rpc('register_parent_account', {
+      _company_id: match.company_id,
+      _family_name: familyName,
+      _primary_contact_name: contactName,
+      _phone: phone,
+    });
+    setLoading(false);
+    if (rpcErr) Alert.alert('Account setup failed', rpcErr.message);
+    else onAuthenticated?.();
   };
 
   const handleForgotPassword = async (nextEmail: string) => {
@@ -280,7 +320,7 @@ export function ParentAuthScreen({
         </View>
         <View style={styles.brandTextCol}>
           <Text style={[compact ? styles.cardHeadingLarge : styles.cardHeading, { color: colors.text }]} numberOfLines={2}>
-            {compact ? 'Parent sign in' : companyName}
+            {companyId ? companyName : 'Parent sign in'}
           </Text>
           <Text style={[styles.muted, { color: colors.textMuted }]}>Use the email on your camper</Text>
         </View>
@@ -308,6 +348,9 @@ export function ParentAuthScreen({
           large={compact}
           onLogin={handleLogin}
           onForgot={handleForgotPassword}
+          onEmailChange={(value) => {
+            void showCampForEmail(value);
+          }}
         />
       ) : (
         <View style={styles.form}>
@@ -335,7 +378,10 @@ export function ParentAuthScreen({
             autoCapitalize="none"
             keyboardType="email-address"
             value={suEmail}
-            onChangeText={setSuEmail}
+            onChangeText={(value) => {
+              setSuEmail(value);
+              void showCampForEmail(value);
+            }}
           />
           <Text style={[styles.label, { color: colors.text }]}>Password</Text>
           <View style={styles.passwordWrap}>
@@ -415,9 +461,12 @@ export function ParentAuthScreen({
       ) : null}
 
       <ScrollView
+        style={styles.flex}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
+        automaticallyAdjustKeyboardInsets
       >
         {sandboxTraining && companyId && companySlug ? (
           <View style={{ marginBottom: 12 }}>
@@ -465,9 +514,19 @@ export function ParentAuthScreen({
   if (compact) {
     const compactBody = (
       <SafeAreaView style={styles.safeOnHero} edges={['top', 'left', 'right', 'bottom']}>
-        <View style={styles.flex}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           {header ? <View style={styles.compactHeader}>{header}</View> : null}
-          <View style={styles.scrollCompact}>
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={styles.scrollCompact}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
+            automaticallyAdjustKeyboardInsets
+          >
             <View style={styles.welcomeOnPhoto}>
               <View style={styles.familyPortalPill}>
                 <Ionicons name="sparkles" size={14} color="#fff" />
@@ -479,8 +538,8 @@ export function ParentAuthScreen({
               </Text>
             </View>
             {renderFormCard()}
-          </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     );
 
@@ -670,7 +729,7 @@ const styles = StyleSheet.create({
   cardHeadingLarge: { fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
   inputLarge: { minHeight: 54, paddingVertical: 16, fontSize: 17, borderRadius: 14 },
   primaryBtnLarge: { marginTop: 18, paddingVertical: 16, borderRadius: 14 },
-  scrollCompact: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 36, flexGrow: 1 },
+  scrollCompact: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 48, flexGrow: 1 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
   brandTextCol: { flex: 1, minWidth: 0 },
   brandIcon: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },

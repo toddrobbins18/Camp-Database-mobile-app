@@ -11,6 +11,7 @@ import {
   PARENT_TRANSPORT_STOP_LABEL,
 } from "./transportParentTransport";
 import { formatTime12Hour } from "./formatTime";
+import { isCounselorPickupStop, isStaffPassengerStop } from "./transportCounselorPickup";
 
 export interface TransportRouteStop {
   name: string;
@@ -562,6 +563,7 @@ function runPeriodLabel(appliesTo?: TransportRunPeriod): string {
 }
 
 function camperNamesAtStop(stop: TransportRouteStop): string[] {
+  if (isCounselorPickupStop(stop) || isStaffPassengerStop(stop)) return [];
   return stop.camperNames?.length ? stop.camperNames : [stop.name];
 }
 

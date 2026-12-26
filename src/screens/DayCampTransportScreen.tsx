@@ -36,7 +36,12 @@ import {
   buildPendingNamesByAddress,
   filterRoutesForMapDisplay,
 } from '../lib/transportBoardUtils';
-import { coreIndexFromDisplayStops, isCounselorPickupStop, routeStopsForTiming } from '../lib/transportCounselorPickup';
+import {
+  coreIndexFromDisplayStops,
+  isCounselorPickupStop,
+  isStaffPassengerStop,
+  routeStopsForTiming,
+} from '../lib/transportCounselorPickup';
 import {
   buildTurnByTurnShareText,
   formatTurnDistance,
@@ -403,6 +408,7 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
     const stopLabels = directionStops.map((s) => {
       if (s.address === t.campLocation.address) return 'Camp';
       if (isCounselorPickupStop(s)) return s.name || 'Bus counselor';
+      if (isStaffPassengerStop(s)) return s.name || 'Staff passenger';
       return s.camperNames?.join(', ') || s.name;
     });
     const stops = directionStops.map((s) => ({
@@ -906,6 +912,7 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
                       {r.stops.map((stop, i) => {
                         const isCamp = isCampStop(stop, t.campLocation.address);
                         const isCounselor = isCounselorPickupStop(stop);
+                        const isStaff = isStaffPassengerStop(stop);
                         const stopLines = routeStopListLines(stop, { isCamp });
                         if (!showBlankOpenStops && !isCamp && !isCounselor && isBlankOpenRouteStop(stopLines)) {
                           return null;
@@ -919,7 +926,7 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
                             <View
                               style={[
                                 styles.stopNumber,
-                                { backgroundColor: isCamp ? '#16a34a' : isCounselor ? '#0f766e' : r.color },
+                                { backgroundColor: isCamp ? '#16a34a' : isCounselor ? '#0f766e' : isStaff ? '#7c3aed' : r.color },
                               ]}
                             >
                               <Text style={styles.stopNumberText}>{getRouteStopLabel(r.stops, i)}</Text>
@@ -1269,10 +1276,13 @@ export function DayCampTransportScreen({ navigation }: { navigation: any }) {
           onPress={() => setGuestStop((prev) => ({ ...prev, open: false, saving: false }))}
         >
           <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.modalTitle}>Add non-camper stop</Text>
+            <Text style={styles.modalTitle}>Add staff passenger</Text>
+            <Text style={styles.modalDesc}>
+              Staff riding this bus. They show on the route and the bus route summary as a passenger, not as a camper.
+            </Text>
             <TextInput
               style={styles.input}
-              placeholder="Name"
+              placeholder="Staff name"
               value={guestStop.name}
               onChangeText={(name) => setGuestStop((prev) => ({ ...prev, name }))}
             />

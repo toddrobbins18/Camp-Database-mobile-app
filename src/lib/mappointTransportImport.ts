@@ -1,5 +1,6 @@
 import { parseCSV } from './sunshineCsv';
 import { sanitizeTransportGeocodeAddress } from './transportAddressNormalize';
+import { isStaffPassengerStop } from './transportCounselorPickup';
 import bundledGeocodes2026 from '../../assets/transport/north_shore_mappoint_geocodes_2026.json';
 import mappointRoutesCsv2026 from './mappointRoutes2026Csv';
 
@@ -276,6 +277,21 @@ export function resolveBundledGeocodeResult(address: string): {
   if (!hit) return null;
   const provider = hit.provider === 'nominatim' || hit.provider === 'census' ? hit.provider : 'ors';
   return { lat: hit.lat, lng: hit.lng, provider };
+}
+
+/** Staff home was snapped onto the camper MapPoint cache instead of an exact street hit. */
+export function staffStopPinnedToCamperCache(stop: {
+  address?: string | null;
+  lat: number;
+  lng: number;
+  stopRole?: string | null;
+}): boolean {
+  if (!isStaffPassengerStop(stop)) return false;
+  const address = stop.address?.trim() || '';
+  if (!address || lookupBundledMappointGeocode(address)) return false;
+  const fuzzy = resolveBundledGeocodeResult(address);
+  if (!fuzzy) return false;
+  return Math.abs(fuzzy.lat - stop.lat) < 0.00008 && Math.abs(fuzzy.lng - stop.lng) < 0.00008;
 }
 
 export function snapToBundledGeocode(

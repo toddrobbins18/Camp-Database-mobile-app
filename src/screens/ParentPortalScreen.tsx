@@ -13,6 +13,8 @@ import { useRole } from '../hooks/useRole';
 import {
   type Absence,
   type AuthorizedPickup,
+  campersForCurrentSeason,
+  camperFromPortalChild,
   type Camper,
   type ParentPortalView,
   type PickupChange,
@@ -117,19 +119,30 @@ export function ParentPortalScreen({ navigation, route }: { navigation: any; rou
 
     const { data: fc } = await supabase
       .from('family_children')
-      .select('child_id, children:child_id(id, name, grade, group_name, photo_url, status)')
+      .select('child_id, children:child_id(id, name, grade, photo_url, status, season, person_id, divisions(name))')
       .eq('family_id', fam.id);
 
     const linked: Camper[] = (fc ?? [])
-      .map((row: { children: Camper | null }) => row.children)
+      .map((row: { children: Parameters<typeof camperFromPortalChild>[0] }) =>
+        camperFromPortalChild(row.children),
+      )
       .filter((c): c is Camper => !!c)
       .sort((a, b) => a.name.localeCompare(b.name));
+    const visible = campersForCurrentSeason(linked);
+    const visibleIdByPerson = new Map(
+      visible.map((camper) => [camper.person_id?.trim() || camper.name.trim().toLowerCase(), camper.id]),
+    );
+    const lessonCamperId = (id: string) => {
+      const source = linked.find((camper) => camper.id === id);
+      if (!source) return id;
+      const key = source.person_id?.trim() || source.name.trim().toLowerCase();
+      return visibleIdByPerson.get(key) ?? id;
+    };
 
-    const ids = linked.map((c) => c.id);
-    const swimPromise =
-      ids.length > 0
-        ? supabase.from('swim_lessons').select('*').in('camper_id', ids).order('scheduled_at', { ascending: true })
-        : Promise.resolve({ data: [] as SwimLesson[] });
+    const swimPromise = supabase
+      .from('swim_lessons')
+      .select('*')
+      .order('scheduled_at', { ascending: true });
 
     const [{ data: p }, { data: a }, { data: ap }, { data: sl }, publishedUpdate] = await Promise.all([
       supabase.from('pickup_changes').select('*').eq('family_id', fam.id).order('change_date', { ascending: false }),
@@ -139,11 +152,18 @@ export function ParentPortalScreen({ navigation, route }: { navigation: any; rou
       fetchLatestParentPortalHomeBulletin(supabase, companyId).catch(() => null),
     ]);
 
-    setCampers(linked);
+    setCampers(visible);
     setPickups((p ?? []) as PickupChange[]);
     setAbsences((a ?? []) as Absence[]);
     setAuthPickups((ap ?? []) as AuthorizedPickup[]);
-    setSwimLessons((sl ?? []) as SwimLesson[]);
+    setSwimLessons(
+      ((sl ?? []) as SwimLesson[])
+        .map((lesson) => ({
+          ...lesson,
+          camper_id: lessonCamperId(lesson.camper_id),
+        }))
+        .filter((lesson) => visible.some((camper) => camper.id === lesson.camper_id)),
+    );
     setCampUpdate(
       publishedUpdate?.body?.trim()
         ? {

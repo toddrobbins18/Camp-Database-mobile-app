@@ -33,7 +33,7 @@ export async function registerExpoPushToken(supabase: SupabaseClient): Promise<v
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('default', {
         name: 'Camp notifications',
-        importance: Notifications.AndroidImportance.DEFAULT,
+        importance: Notifications.AndroidImportance.HIGH,
       });
     }
   } catch (e) {

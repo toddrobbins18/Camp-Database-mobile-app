@@ -3,7 +3,13 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-nati
 import MapView, { Marker, Polygon, Polyline, Region } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
 import { CAMP_LOCATION, isCampStop, normAddr } from '../lib/transportBoardUtils';
-import { BUS_COUNSELOR_STOP_LABEL, isCounselorPickupStop } from '../lib/transportCounselorPickup';
+import {
+  BUS_COUNSELOR_STOP_LABEL,
+  STAFF_PASSENGER_COLOR,
+  STAFF_PASSENGER_STOP_LABEL,
+  isCounselorPickupStop,
+  isStaffPassengerStop,
+} from '../lib/transportCounselorPickup';
 import { campersInsideLasso } from '../lib/transportMapLasso';
 import type { TransportRouteStop } from '../lib/transportRoster';
 
@@ -305,9 +311,10 @@ export function TransportRouteMapNative({
         return route.stops.map((stop, stopIndex) => {
           const isCamp = isCampStop(stop, campAddress);
           const isCounselor = isCounselorPickupStop(stop);
-          if (!isCamp && !isCounselor) stopNum += 1;
-          const label = isCamp ? 'C' : isCounselor ? BUS_COUNSELOR_STOP_LABEL : String(stopNum);
-          const color = isCamp ? '#16a34a' : isCounselor ? '#0f766e' : route.color;
+          const isStaff = isStaffPassengerStop(stop);
+          if (!isCamp && !isCounselor && !isStaff) stopNum += 1;
+          const label = isCamp ? 'C' : isCounselor ? BUS_COUNSELOR_STOP_LABEL : isStaff ? STAFF_PASSENGER_STOP_LABEL : String(stopNum);
+          const color = isCamp ? '#16a34a' : isCounselor ? '#0f766e' : isStaff ? STAFF_PASSENGER_COLOR : route.color;
           return (
             <Marker
               key={`${route.id}-${stopIndex}-${stop.address}`}
